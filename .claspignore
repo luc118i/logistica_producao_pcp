@@ -1,0 +1,6 @@
+tests/**
+node_modules/**
+.claude/**
+*.md
+.claspignore
+.clasp-copia.json

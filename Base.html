@@ -1,0 +1,121 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Base visual da tela: cores, tipografia, barra do topo e rodapé. O que é só do Lançar frete está no LancarFrete.html. */
+  /* ════════════════════════════════════════════════════════════════════════
+     Design system — SR_dados.
+     Marca: Soreparos (navy #2A4063 · accent #002233 · vinho #66323F).
+     Pontos de quebra (mobile-first): 600px (celular/tablet) · 1000px (duas colunas) · 1200px; as margens
+     laterais mudam em 768px e 1440px.
+     ════════════════════════════════════════════════════════════════════════ */
+  :root {
+    /* Marca */
+    --sr-navy: #2A4063;
+    --sr-navy-escuro: #1F3150;
+    --sr-accent: #002233;
+    --sr-vinho: #66323F;
+
+    /* Superfícies e texto */
+    --fundo: #F5F5F7;
+    --superficie: #FFFFFF;
+    --superficie-2: #FAFAFC;
+    --superficie-afundada: #F0F1F4;
+    --texto: #1D1D1F;
+    --texto-2: #48484D;
+    --texto-3: #6B6B72;
+    --borda: #E4E5EA;
+    --borda-forte: #CFD2DA;
+    --borda-controle: #868B98;      /* contorno de campo: pelo menos 3:1 sobre o branco */
+    --texto-exemplo: #73747C;       /* texto de exemplo dentro do campo: pelo menos 4,5:1 */
+
+    /* Ação (marca) */
+    --primaria: var(--sr-navy);
+    --primaria-hover: var(--sr-navy-escuro);
+    --primaria-suave: #EDF1F7;
+    --primaria-texto: #FFFFFF;
+    --foco: 0 0 0 3px rgba(42, 64, 99, .28);
+
+    /* Semânticas (texto escuro o suficiente para contraste AA sobre o fundo suave) */
+    --ok: #1B7A3A;        --ok-fundo: #E8F5EC;
+    --aviso: #8A5300;     --aviso-fundo: #FFF4DF;
+    --erro: #B42318;      --erro-fundo: #FDECEA;
+    --info: #2A4063;      --info-fundo: #EDF1F7;
+    --neutro: #55555C;    --neutro-fundo: #EFEFF2;
+
+    /* Tipografia */
+    --fonte: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --fs-2xs: 12px; --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 32px;
+    --lh: 1.45;
+
+    /* Espaçamento (escala de 4) */
+    --e-1: 4px; --e-2: 8px; --e-3: 12px; --e-4: 16px; --e-5: 20px; --e-6: 24px; --e-8: 32px; --e-10: 40px; --e-12: 48px;
+
+    /* Raios, sombras, dimensões */
+    --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px; --r-pilula: 999px;
+    --sombra-1: 0 1px 2px rgba(16, 24, 40, .05);
+    --sombra-2: 0 2px 8px rgba(16, 24, 40, .06), 0 1px 2px rgba(16, 24, 40, .04);
+    --sombra-3: 0 18px 48px rgba(16, 24, 40, .18), 0 4px 12px rgba(16, 24, 40, .08);
+    --controle: 44px;
+    --largura-form: 760px;          /* formulários e leitura */
+    --largura-painel: 1200px;       /* telas com duas colunas, no computador */
+    --gutter: 16px;
+
+    /* Movimento */
+    --rapido: 140ms; --medio: 220ms; --curva: cubic-bezier(.2, .8, .2, 1);
+
+    /* Áreas seguras (iPhone etc.) */
+    --seguro-baixo: env(safe-area-inset-bottom, 0px);
+  }
+  @media (min-width: 768px) { :root { --gutter: 24px; } }
+  @media (min-width: 1440px) { :root { --gutter: 32px; } }
+  @media (prefers-reduced-motion: reduce) {
+    :root { --rapido: 0ms; --medio: 0ms; }
+    *, *::before, *::after { animation-duration: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; scroll-behavior: auto !important; }
+  }
+
+  /* ── Base ─────────────────────────────────────────────────────────────── */
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--fundo); color: var(--texto);
+    font: 400 var(--fs-base)/var(--lh) var(--fonte);
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv11', 'ss01'; overflow-x: hidden;
+  }
+  .oculto { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+  a { color: var(--primaria); text-underline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }   /* contorno, que também aparece no alto contraste */
+  input, select, button, textarea { font: inherit; color: inherit; }
+
+  /* ── Barra do app ─────────────────────────────────────────────────────── */
+  .app-bar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255, 255, 255, .82); backdrop-filter: saturate(180%) blur(16px); -webkit-backdrop-filter: saturate(180%) blur(16px);
+    border-bottom: 1px solid rgba(0, 0, 0, .06);
+  }
+  .app-bar-interno { max-width: var(--largura-form); margin: 0 auto; padding: 0 var(--gutter); height: 56px; display: flex; align-items: center; gap: var(--e-3); }
+  .marca { display: flex; align-items: center; gap: var(--e-3); min-width: 0; text-decoration: none; color: inherit; border-radius: var(--r-sm); }
+  button.marca { border: 0; background: none; padding: 0; cursor: pointer; min-height: var(--controle); }
+  .marca img { height: 20px; width: auto; display: block; flex: none; }
+  .marca-divisor { width: 1px; height: 20px; background: var(--borda-forte); flex: none; }
+  .marca-nome { font-size: var(--fs-sm); font-weight: 500; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-bar-direita { margin-left: auto; display: flex; align-items: center; gap: var(--e-2); }
+  .perfil { display: inline-flex; align-items: center; gap: var(--e-2); max-width: 280px; padding: 4px 10px 4px 4px; border-radius: var(--r-pilula); background: var(--superficie-afundada); font-size: var(--fs-xs); color: var(--texto-2); }
+  .perfil .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--primaria); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: var(--fs-xs); flex: none; }
+  .perfil .email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 599px) {
+    .marca-nome { display: none; }
+    .marca-divisor { display: none; }
+    .perfil { padding: 2px; }
+    .perfil .email { display: none; }
+  }
+
+  /* ── Rodapé com créditos ──────────────────────────────────────────────── */
+  .creditos { max-width: var(--largura-form); margin: 0 auto; padding: var(--e-6) var(--gutter) calc(var(--e-6) + var(--seguro-baixo)); display: flex; justify-content: space-between; gap: var(--e-2) var(--e-4); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--texto-3); }
+  .creditos a { color: var(--texto-2); text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; }
+  .creditos a:hover { color: var(--primaria); text-decoration: underline; }
+  .creditos svg { width: 14px; height: 14px; }
+</style>
