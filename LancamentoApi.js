@@ -444,7 +444,7 @@ function lancGravarVersao_(versao, escrever) {
 /**
  * Tira do manifesto antigo os pedidos que vão para outro. Só confere: a gravação fica em `gravar`, para nada ser mexido
  * antes de o manifesto novo e todos os antigos passarem na conferência.
- * @return {{problemas: string[]}} ou {{gravar: function, aviso: string}}
+ * @return {{problemas: string[]}} ou {{gravar, espelhar, desfazer: function, numero: number, aviso: string}}
  */
 function lancPrepararRetirada_(numero, saindo, ctx) {
   var R = regrasLancamento_(), grupo = ctx.lido.grupos[numero], nomes = saindo.map(function (s) { return R.milhar(s.pedido); }).join(', ');
@@ -466,6 +466,7 @@ function lancPrepararRetirada_(numero, saindo, ctx) {
   var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
   var linhas = lancLinhasDaPlanilha_(r, reg.motorista, reg.data, reg.responsavel, motivoViagem);
   return {
+    numero: numero,
     aviso: 'Saiu do manifesto ' + R.milhar(numero) + ': pedido ' + nomes + '. Frete dele: de ' + R.moeda(reg.frete) + ' para ' + R.moeda(r.frete) + '.',
     gravar: function () {
       lancGravarVersao_({
@@ -474,11 +475,38 @@ function lancPrepararRetirada_(numero, saindo, ctx) {
         motivoFrete: motivoViagem, contaFrete: r.contaViagem, registradoEm: agoraTexto_(), usuario: ctx.usuario, motivoAlteracao: motivo,
         mudancas: R.descreverMudancas(r.mudancas).join('\n'), itens: lancItensGravados_(r.avaliados), linhas: linhas, categoria: saindo[0].categoria, alteradoPor: ctx.quem
       }, function () { repoSubstituirEntregas_(numero, esperado, linhas); });
-      var avisos = espelharViagem_(numero, ctx.usuario);
+    },
+    espelhar: function () {
       registrarLog_('FRETE ALTERADO', ctx.usuario, JSON.stringify({ manifesto: numero, frete: r.frete, pedidos: r.avaliados.length, para: ctx.destino }));
-      return avisos;
+      return espelharViagem_(numero, ctx.usuario);
+    },
+    // a versão vira "Falhou": some do histórico e não conta como erro, porque nada chegou a mudar
+    desfazer: function () {
+      repoSubstituirEntregas_(numero, linhas, esperado);
+      repoMarcarGravacao_(ctx.idEnvio + '-r' + numero, 'Falhou');
+      espelharViagem_(numero, ctx.usuario);
     }
   };
+}
+
+/**
+ * O manifesto novo não foi gravado: os antigos, já alterados, voltam como estavam, para o pedido não ficar fora dos dois.
+ * Se as linhas do novo chegaram à planilha, nada é desfeito (o pedido contaria duas vezes).
+ * @return o que dizer a quem salvou
+ */
+function lancDesfazerRetiradas_(aplicadas, destino, antesNoDestino, usuario) {
+  if (!aplicadas.length) return '';
+  var presos = [];
+  try {
+    if (!entregasIguais_(entregasDoManifesto_(repoLerEntregas_(), destino), antesNoDestino)) return '';
+  } catch (e) { presos = aplicadas.map(function (x) { return x.numero; }); }
+  if (!presos.length) aplicadas.slice().reverse().forEach(function (x) {
+    try { x.desfazer(); }
+    catch (e) { console.error('Falha ao devolver o manifesto ' + x.numero + ': ' + e); presos.push(x.numero); }
+  });
+  if (!presos.length) return ' Nada mudou: o manifesto antigo voltou como estava.';
+  registrarLog_('RETIRADA SEM DESFAZER', usuario, JSON.stringify({ manifestos: presos, destino: destino }));
+  return ' ATENÇÃO: o manifesto ' + presos.join(', ') + ' já está sem o pedido. Toque em "Tentar de novo" e não descarte.';
 }
 
 /** Os itens como ficam guardados na base do lançamento. */
@@ -575,21 +603,28 @@ function lancSalvar(envio) {
       });
       var recusadas = retiradas.filter(function (x) { return x.problemas; });
       if (recusadas.length) return { ok: false, problemas: recusadas.reduce(function (l, x) { return l.concat(x.problemas); }, []) };
-      var avisosDaRetirada = retiradas.reduce(function (l, x) { return l.concat(x.aviso, x.gravar()); }, []);
 
       var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
       var linhas = lancLinhasDaPlanilha_(r, motorista, String(e.data), responsavel, motivoViagem);
-      lancGravarVersao_({
-        idEnvio: idEnvio, manifesto: r.manifesto.numero, versao: anterior ? anterior.versao + 1 : 1, situacao: 'Ativo', data: String(e.data), responsavel: responsavel,
-        motorista: motorista.nome, placa: motorista.placa, tipoVeiculo: motorista.tipoVeiculo, pedidos: r.avaliados.length, peso: r.peso, soma: r.soma, frete: r.frete,
-        motivoFrete: motivoViagem, contaFrete: r.contaViagem, registradoEm: agoraTexto_(), usuario: usuario,
-        motivoAlteracao: anterior ? textoSeguro(e.motivoAlteracao, 300) : '', mudancas: anterior ? R.descreverMudancas(r.mudancas).join('\n') : '',
-        itens: lancItensGravados_(r.avaliados),
-        linhas: linhas, categoria: categoria, alteradoPor: alteradoPor
-      }, function () {
-        if (anterior) repoSubstituirEntregas_(numero, esperado, linhas);
-        else repoIncluirEntregas_(linhas);
-      });
+      var aplicadas = [], avisosDaRetirada = [];
+      try {
+        retiradas.forEach(function (x) { x.gravar(); aplicadas.push(x); avisosDaRetirada = avisosDaRetirada.concat(x.aviso, x.espelhar()); });
+        lancGravarVersao_({
+          idEnvio: idEnvio, manifesto: r.manifesto.numero, versao: anterior ? anterior.versao + 1 : 1, situacao: 'Ativo', data: String(e.data), responsavel: responsavel,
+          motorista: motorista.nome, placa: motorista.placa, tipoVeiculo: motorista.tipoVeiculo, pedidos: r.avaliados.length, peso: r.peso, soma: r.soma, frete: r.frete,
+          motivoFrete: motivoViagem, contaFrete: r.contaViagem, registradoEm: agoraTexto_(), usuario: usuario,
+          motivoAlteracao: anterior ? textoSeguro(e.motivoAlteracao, 300) : '', mudancas: anterior ? R.descreverMudancas(r.mudancas).join('\n') : '',
+          itens: lancItensGravados_(r.avaliados),
+          linhas: linhas, categoria: categoria, alteradoPor: alteradoPor
+        }, function () {
+          if (anterior) repoSubstituirEntregas_(numero, esperado, linhas);
+          else repoIncluirEntregas_(linhas);
+        });
+      } catch (e) {
+        var desfeito = lancDesfazerRetiradas_(aplicadas, numero, esperado, usuario);
+        if (desfeito) throw new Error((e && e.message || e) + desfeito);
+        throw e;
+      }
       // a fila acompanha quem fica com a viagem: numa edição que troca o motorista ou a data, quem ficou sem ela volta,
       // e quem recebeu sai (num lançamento novo, só a saída)
       var trocou = !!anterior && (anterior.motorista.nome !== motorista.nome || anterior.motorista.placa !== motorista.placa || anterior.data !== String(e.data));

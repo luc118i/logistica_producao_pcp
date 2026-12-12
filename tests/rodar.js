@@ -1778,4 +1778,19 @@ teste('funções de manutenção: quem entra pela tela com outra conta é recusa
   assert.strictEqual(copia(amb), antes);
 });
 
+teste('removido do manifesto antigo: se o novo falhar, o antigo volta como estava e reenviar conclui', () => {
+  const amb = criarAmbiente();
+  const reg = lancar(amb), antes = copia(amb), incluir = amb.ctx.repoIncluirEntregas_;
+  amb.ctx.repoIncluirEntregas_ = () => { throw new Error('planilha fora do ar'); };
+  const envioNovo = novoCom([removido(6000001, 3000, 'TONELADA', 110)]);
+  assert.throws(() => amb.ctx.lancSalvar(envioNovo), /planilha fora do ar.*voltou como estava/);
+  assert.strictEqual(copia(amb), antes);
+  const antigo = j(amb.ctx.lancDaData(hoje)).filter((x) => x.numero === 175001)[0];
+  assert.deepStrictEqual([antigo.versao, antigo.frete, antigo.alteracoes.length], [reg.versao, reg.frete, 0]);
+  amb.ctx.repoIncluirEntregas_ = incluir;
+  const r = j(amb.ctx.lancSalvar(envioNovo));
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual([doManifesto(amb, 175001).length, doManifesto(amb, 175009).length, r.outros[0].frete], [1, 1, 95]);
+});
+
 console.log(n + '/' + n + ' testes do Lançar frete (P.C.P) OK');

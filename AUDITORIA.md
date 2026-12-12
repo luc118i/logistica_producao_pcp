@@ -19,8 +19,8 @@
 
 | # | Gravidade | Problema | Impacto | Situação |
 |---|---|---|---|---|
-| 1 | **Alta** | A pasta não é um repositório git | Não há histórico nem volta segura do código | Pendente |
-| 2 | **Alta** | "Removido do manifesto antigo" (p96) grava o antigo antes do novo, sem desfazer | Se a gravação do novo falhar, o pedido fica fora dos dois até "Tentar de novo". Se o envio for descartado, fica fora | Pendente |
+| 1 | **Alta** | A pasta não é um repositório git | Não há histórico nem volta segura do código | **Corrigido:** git local (sem cópia remota) |
+| 2 | **Alta** | "Removido do manifesto antigo" (p96) grava o antigo antes do novo, sem desfazer | Se a gravação do novo falhar, o pedido fica fora dos dois até "Tentar de novo". Se o envio for descartado, fica fora | **Corrigido (p101).** Sobra o caso de o Google encerrar a execução no meio: "Tentar de novo" |
 | 3 | **Alta** | Manifestos reais são lançados numa implantação marcada "(teste)" | Não dá para testar sem mexer no que está em uso. Confirmar qual é a planilha dessa implantação | Confirmar |
 | 4 | Média | `APP_LANCAMENTOS` é lida inteira, 3 vezes numa edição, e cresce sem limite | Gravar e listar ficam mais lentos a cada mês | Pendente |
 | 5 | Média | A trava de gravação cobre também espelho nas abas da equipe e base de erros | Duas pessoas gravando ao mesmo tempo podem ver "Outra gravação está em andamento" | Pendente |
@@ -61,6 +61,10 @@
 - Dividir `LancarFrete.html` em arquivos incluídos por `incluir_`.
 - Testes dos fluxos de tela críticos.
 
-## Arquivos alterados nesta auditoria (p100, não publicada)
+## Onda 1 (p101)
+
+Git criado e item 2 corrigido (`LancamentoApi.js`, com teste; 153 passaram). O item 3 depende de conferir a propriedade `PLANILHA_ID` no editor do Apps Script.
+
+## Arquivos alterados na auditoria (p100)
 
 `LancarFrete.html`, `Api.js`, `Setup.js`, `Ocorrencias.js`, `Config.js`, `README.md`, `tests/ambiente.js`, `tests/rodar.js`. 152 testes passaram. O celular foi conferido na lista de manifestos.

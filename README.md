@@ -177,3 +177,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p98: em **Editar lançado**, o botão **Mudar data** troca só a data de entrega, direto no cartão (quem, o que aconteceu e motivo). Pedidos, motorista e frete não mudam; o próximo cartão já vem com a mesma data e o mesmo motivo.
 - p99: o aviso do rodapé diz o que falta (antes só "Falta 1 item", mesmo quando era "Nada foi alterado neste manifesto", que não tem campo na tela).
 - p100: no celular, as ações do manifesto ficam em duas colunas e o topo rola com a página. `setup`, `conferirPlanilha`, `importarMotoristas` e `atualizarBaseDeErros` só rodam pela conta que executa o script (antes qualquer conta do domínio podia chamá-las pela tela).
+- p101: em **Pedido removido do manifesto antigo**, se o manifesto novo não gravar, o antigo volta como estava (a tentativa fica como "Falhou" na base). Se o Google encerrar a execução no meio, isso não roda: use "Tentar de novo".
