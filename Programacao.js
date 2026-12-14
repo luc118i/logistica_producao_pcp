@@ -67,8 +67,8 @@ function progInfoPedidos_(semCache) {
 function progSemConfirmacao_(status) { return CONFIG.STATUS_SEM_CONFIRMACAO.indexOf(progNomeDoStatus_(status)) >= 0; }
 
 /**
- * Marca `aberto` nos pedidos que a aba STATUS mostra como Aberto ou Parcial (vale a linha da data da entrega; sem ela,
- * a que houver). Sem a aba, todos contam. false se a leitura falhou: o resultado não deve ser guardado.
+ * Marca `aberto` nos pedidos que a aba STATUS mostra como Aberto ou Parcial, e `jaGerado` nos que ela mostra como
+ * "Já gerado" (vale a linha da data da entrega; sem ela, a que houver). Sem a aba, todos contam. false se a leitura falhou: o resultado não deve ser guardado.
  */
 function progMarcarSemConfirmacao_(por) {
   try {
@@ -82,6 +82,7 @@ function progMarcarSemConfirmacao_(por) {
     Object.keys(qualquer).forEach(function (n) {
       var status = (daData[n] || qualquer[n]).status;
       if (progSemConfirmacao_(status)) { por[n].aberto = true; por[n].situacao = progNomeDoStatus_(status); }
+      else if (progNomeDoStatus_(status) === 'Já gerado') por[n].jaGerado = true;
     });
     return true;
   } catch (e) { return false; }
@@ -304,7 +305,8 @@ function progIsoDaData_(texto) {
  */
 function progPainel_(data, info, grupos, linhas, pendentes) {
   if (info.indisponivel) return null;
-  // gerado = está num manifesto ou numa entrega da frota desta data; o que está só em outra data segue pendente, com aviso
+  // gerado = está num manifesto ou numa entrega da frota desta data, ou o bot já o viu gerado no Santri; o que está
+  // só em outra data aqui no app, sem o bot dizer que foi gerado, segue pendente, com aviso
   var gerados = {}, deOutraData = {};
   var anotar = function (dia, manifesto, itens) {
     itens.forEach(function (i) {
@@ -325,17 +327,17 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   Object.keys(info.por).forEach(function (n) {
     var x = info.por[n];
     if (progIsoDaData_(x.data) !== data) return;
-    var chave = x.grupo ? 'g' + x.grupo : 'p' + n;
-    if (!gerados[n] && deOutraData[n]) emOutraData.push(deOutraData[n]);   // avisa mesmo sem confirmação
+    var chave = x.grupo ? 'g' + x.grupo : 'p' + n, feito = !!(gerados[n] || x.jaGerado);
+    if (!feito && deOutraData[n]) emOutraData.push(deOutraData[n]);   // avisa mesmo sem confirmação
     // aberto ou parcial conta, como na contagem do bot; fica anotado à parte o que ainda não foi confirmado
-    if (x.aberto && !gerados[n]) {
+    if (x.aberto && !feito) {
       semConfirmacao++; pesoAberto += x.peso || 0; entregasComAberto[chave] = true;
       pedidosAbertos.push({ pedido: Number(n), status: x.situacao || '', peso: x.peso || 0, rota: x.rota || '' });
     } else entregasConfirmadas[chave] = true;
     var prazo = x.prazo === 'D1' ? 'd1' : x.prazo === 'D' ? 'd' : 'd3';
-    if (pendentes && !gerados[n]) pendentes.push({ pedido: Number(n), grupo: chave, prazo: prazo, peso: x.peso || 0 });   // para a capacidade do dia
-    [total, gerados[n] ? gerado : pendente].forEach(function (a) { a.pedidos++; a.peso += x.peso || 0; a[prazo]++; });
-    entregas[chave] = entregas[chave] || !gerados[n];
+    if (pendentes && !feito) pendentes.push({ pedido: Number(n), grupo: chave, prazo: prazo, peso: x.peso || 0 });   // para a capacidade do dia
+    [total, feito ? gerado : pendente].forEach(function (a) { a.pedidos++; a.peso += x.peso || 0; a[prazo]++; });
+    entregas[chave] = entregas[chave] || !feito;
   });
   Object.keys(entregas).forEach(function (k) { total.entregas++; (entregas[k] ? pendente : gerado).entregas++; });
   // entrega sem confirmação = a formada apenas por pedidos abertos ou parciais

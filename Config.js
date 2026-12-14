@@ -3,7 +3,7 @@
  * Cada pedido lançado vira uma linha na aba ENTREGA & TONELADA 2; o que não cabe nela fica nas abas APP_*.
  */
 var CONFIG = {
-  VERSAO: '2026-12-14 p107 (teste)',
+  VERSAO: '2026-12-14 p108 (teste)',
   NOME_APP: '[SR] Produção P.C.P',
 
   /**

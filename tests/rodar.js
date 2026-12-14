@@ -1518,6 +1518,14 @@ teste('aberto e parcial contam no Resumo do dia, como no bot, e são mostrados �
   assert.deepStrictEqual([q.abertos.entregas, q.total.entregas, q.emOutraData.map((x) => x.pedido)], [0, 1, [6000001]]);   // avisa mesmo sem confirmação
 });
 
+teste('"Já gerado" do bot conta como gerado, mesmo sem lançamento no app', () => {
+  const amb = comAbas({ pedidosBot: [[6000001, 'D', 'g1', 100, '', hoje], [6000002, 'D', 'g1', 200, '', hoje], [6000003, 'D', 'g3', 300, '', hoje]] });
+  abaStatus(amb, [[6000001, hoje, 'Já gerado', '', '', '', '', '', '', '', '', ''], [6000003, hoje, 'Já gerado', '', '', '', '', '', '', '', '', '']]);
+  const p = j(amb.ctx.lancDemanda(hoje)).painel;
+  assert.deepStrictEqual([p.total.pedidos, p.gerado.pedidos, p.gerado.peso, p.pendente.pedidos, p.pendente.peso], [3, 2, 400, 1, 200]);
+  assert.deepStrictEqual([p.total.entregas, p.gerado.entregas, p.pendente.entregas], [2, 1, 1]);   // a entrega com um pedido por gerar segue pendente
+});
+
 teste('separação no armazém: colunas pelo nome; sem a aba ou sem a planilha não é erro', () => {
   const amb = comAbas({ pedidosBot: [[6000001, 'D', 'g1', 0, '', hoje]] });
   assert.strictEqual(j(amb.ctx.lancSeparacaoStatus(hoje)).estado, 'sem_aba');
