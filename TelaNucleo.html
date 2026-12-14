@@ -396,10 +396,11 @@
   /** Mostra como o peso foi entendido e como ele será cobrado. */
   function guiaPeso(v) {
     if (!v.trim()) return { texto: 'Em quilos. Ex.: 120 ou 2.500' };
-    var n = R.lerNumero(v);
-    if (!(n > 0)) return { texto: 'Use vírgula para decimais. Ex.: 2.500 ou 120,5', tom: 'atencao' };
+    var soma = R.lerSoma(v), n = soma && soma.total;
+    if (!soma) return { texto: v.indexOf('+') >= 0 ? 'Complete a soma. Ex.: 120+300' : 'Use vírgula para decimais. Ex.: 2.500 ou 120,5', tom: 'atencao' };
     var cobranca = estado.forma !== 'PESO' ? '' : ' · cobrança por ' + (R.sugerirTipo(n, ehMotoboy()) === 'TONELADA' ? 'tonelada' : 'entrega');
-    return { texto: '✓ ' + kg(n) + cobranca, tom: 'ok' };
+    var conta = soma.partes.length > 1 ? soma.partes.map(function (p) { return p.toLocaleString('pt-BR'); }).join(' + ') + ' = ' : '';
+    return { texto: '✓ ' + conta + kg(n) + cobranca, tom: 'ok' };
   }
   /** Troca o texto mantendo o cursor depois do mesmo caractere (os separadores não contam). */
   function aplicarMascara(el, novo) {

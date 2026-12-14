@@ -1822,4 +1822,13 @@ teste('velocidade: uma edição lê a APP_LANCAMENTOS uma vez só, e o que fica 
   assert.strictEqual(leituras, 2);
 });
 
+teste('peso em partes: "+" soma, e soma incompleta ou mal escrita não vale', () => {
+  const R = criarAmbiente().ctx.regrasLancamento_();
+  const peso = (t) => { const s = R.lerSoma(t); return s && s.total; };
+  assert.deepStrictEqual(['120+300', '1.200 + 350,5', '0,1+0,2', '420'].map(peso), [420, 1550.5, 0.3, 420]);
+  assert.deepStrictEqual(['120+', '+120', '120++3', '120+0', '144.8+1', ''].map(peso), [null, null, null, null, null, null]);
+  assert.strictEqual(R.validarNovoPedido({ pedido: '6000001', peso: '1.000+500' }).peso, 1500);
+  assert.strictEqual(R.validarNovoPedido({ pedido: '6000001', peso: '1.000+' }).problemas[0].campo, 'novoPeso');
+});
+
 console.log(n + '/' + n + ' testes do Lançar frete (P.C.P) OK');

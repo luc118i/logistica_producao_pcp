@@ -384,6 +384,8 @@
     .viagem > .quem { grid-column: auto; }
   }
   .linha-motorista { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; }
+  .somar-peso { display: none; }
+  @media (pointer: coarse), (max-width: 599px) { .lf .btn.somar-peso:not([hidden]) { display: inline-flex; min-width: 44px; justify-content: center; font-size: var(--fs-lg); } }
   .lf .btn.perigo, .lf-rod .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }
   .lf .btn.perigo.cheio, .lf-rod .btn.perigo.cheio { color: var(--primaria-texto); background: var(--erro); }
   /* com o Cancelar são três botões: no celular eles descem para uma linha só deles, sem cortar o Continuar */

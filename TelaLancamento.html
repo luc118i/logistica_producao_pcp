@@ -152,7 +152,7 @@
   function junto(pedido) { return !ehFrota() && pedido && jaNoManifesto(pedido) ? String(pedido) : ''; }
   /** "Vai somar 1.690,4 kg + 300 kg = 1.990,4 kg", antes de o pedido ser adicionado. */
   function textoDaSoma() {
-    var alvo = junto(estado.novo.junto), peso = R.lerNumero(estado.novo.peso);
+    var alvo = junto(estado.novo.junto), peso = (R.lerSoma(estado.novo.peso) || {}).total;
     if (!alvo || !(peso > 0)) return '';
     var itens = estado.itens.map(function (i) { return { pedido: i.pedido, peso: i.peso, junto: i.junto }; }).concat({ pedido: 0, peso: peso, junto: alvo });
     var total = R.entregasDosItens(itens, juntosDoBot())[itens.length - 1].peso;
@@ -161,11 +161,11 @@
 
   /** Ao sair do campo, um peso válido ganha o ponto de milhar (2500 → 2.500). O que não foi entendido fica como está. */
   function campoPeso() {
-    var el = entrada(estado.novo, 'peso', { inputmode: 'decimal', maxlength: 10, placeholder: '0', 'data-numero': '', mascara: mascaraValor });
+    var el = entrada(estado.novo, 'peso', { inputmode: 'decimal', maxlength: 60, placeholder: '0', 'data-numero': '', mascara: mascaraValor });
     // ao adicionar com Enter, o campo sai da tela com o foco nele e ainda dispara 'blur': escreve só no pedido que era dele
     var doCampo = estado.novo;
     el.addEventListener('blur', function () {
-      var n = R.lerNumero(el.value);
+      var soma = R.lerSoma(el.value), n = soma && soma.total;   // "120+300" vira "420" ao sair do campo
       if (n > 0) { el.value = n.toLocaleString('pt-BR'); doCampo.peso = el.value; }
     });
     return el;
@@ -261,6 +261,16 @@
     liberar.id = 'editarPeso';
     var comUnidade = blocoPeso.querySelector('.com-unidade'), linhaPeso = h('div', { 'class': 'linha-peso' });
     blocoPeso.insertBefore(linhaPeso, comUnidade); linhaPeso.appendChild(comUnidade); linhaPeso.appendChild(liberar);
+    // o teclado numérico do celular não tem "+": este botão aparece só em tela de toque
+    var mais = botao('+', function () {
+      var el = linhaPeso.querySelector('input');
+      if (el.readOnly || !el.value.trim() || /\+\s*$/.test(el.value)) { el.focus(); return; }
+      el.value += '+';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+    }, 'leve pequeno somar-peso');
+    mais.setAttribute('aria-label', 'Somar outro peso');
+    linhaPeso.appendChild(mais);
     var linha = h('div', { 'class': 'novo-pedido' }, [
       campo('Número do pedido', entrada(estado.novo, 'pedido', { inputmode: 'numeric', maxlength: 14, placeholder: '0.000.000', 'data-numero': '', mascara: mascaraInteiro }), 'novoPedido', false, '', { guia: guiaDigitos(R.DIGITOS.pedido) }),
       blocoPeso,
@@ -334,6 +344,8 @@
     el.readOnly = travado;
     el.classList.toggle('travado', travado);
     b.hidden = !travado;
+    var mais = caixa.querySelector('.somar-peso');
+    if (mais) mais.hidden = travado;   // travado não se soma; e os dois botões juntos espremem o campo
   }
 
   function atualizarPasso3(c) {

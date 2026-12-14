@@ -30,6 +30,17 @@ function criarRegrasLancamento_(config) {
     return Number(t.replace(/\./g, '').replace(',', '.'));
   }
 
+  /**
+   * O peso de um pedido digitado em partes: "1.200+350,5" = 1550,5. Cada parte segue a regra de lerNumero; se alguma
+   * faltar ou estiver mal escrita (inclusive um "+" sobrando), não há soma: nada é adivinhado.
+   * @return {{total: number, partes: number[]}} ou null
+   */
+  function lerSoma(texto) {
+    var partes = String(texto === null || texto === undefined ? '' : texto).split('+').map(lerNumero);
+    if (partes.some(function (n) { return !(n > 0); })) return null;
+    return { total: arred(partes.reduce(function (s, n) { return s + n; }, 0)), partes: partes };
+  }
+
   function contaAutorizada(conta) { return String(conta || '').trim().toLowerCase() === REGRAS.contaAcimaDoMaximo; }
 
   /**
@@ -356,7 +367,7 @@ function criarRegrasLancamento_(config) {
   }
 
   function validarNovoPedido(n) {
-    var p = [], pedido = lerInteiro(n.pedido, DIGITOS.pedido), peso = lerNumero(n.peso);
+    var p = [], pedido = lerInteiro(n.pedido, DIGITOS.pedido), soma = lerSoma(n.peso), peso = soma && soma.total;
     if (pedido === null) p.push({ campo: 'novoPedido', texto: 'O número do pedido tem ' + DIGITOS.pedido + ' dígitos.', provisoria: true });
     if (!(peso > 0)) p.push({ campo: 'novoPeso', texto: 'Informe o peso em kg. Exemplos: 120 ou 2.500.' });
     return { pedido: pedido, peso: peso, problemas: p };
@@ -532,7 +543,7 @@ function criarRegrasLancamento_(config) {
     avaliarLancamento: avaliarLancamento, descreverMudancas: descreverMudancas, descreverPedido: descreverPedido, NOMES_TIPO: NOMES_TIPO, DIGITOS: DIGITOS,
     validarCancelamento: validarCancelamento, MOTIVO_RETIRADA: MOTIVO_RETIRADA, retirarPedidos: retirarPedidos, bloqueioDeEdicao: bloqueioDeEdicao, liberacoes: liberacoes, compararLancamento: compararLancamento,
     TIPOS_VEICULO: TIPOS_VEICULO, normalizarPlaca: normalizarPlaca, validarMotorista: validarMotorista, validarManifesto: validarManifesto, dataLimite: dataLimite, validarNovoPedido: validarNovoPedido,
-    REGRAS: REGRAS, TIPOS: TIPOS, textosDosAlertas: textosDosAlertas, TIPOS_DE_ERRO: config.tiposDeErro, GRUPOS_DO_QUE_ACONTECEU: config.gruposDoQueAconteceu, soTrocaDeProvisorio: soTrocaDeProvisorio, problemaDoTipoDeErro: problemaDoTipoDeErro, textoTrocaParaTonelada: textoTrocaParaTonelada, milhar: milhar, moeda: moeda, arred: arred, lerNumero: lerNumero, pisoDoVeiculo: pisoDoVeiculo, sugerirTipo: sugerirTipo,
+    REGRAS: REGRAS, TIPOS: TIPOS, textosDosAlertas: textosDosAlertas, TIPOS_DE_ERRO: config.tiposDeErro, GRUPOS_DO_QUE_ACONTECEU: config.gruposDoQueAconteceu, soTrocaDeProvisorio: soTrocaDeProvisorio, problemaDoTipoDeErro: problemaDoTipoDeErro, textoTrocaParaTonelada: textoTrocaParaTonelada, milhar: milhar, moeda: moeda, arred: arred, lerNumero: lerNumero, lerSoma: lerSoma, pisoDoVeiculo: pisoDoVeiculo, sugerirTipo: sugerirTipo,
     custoPadrao: custoPadrao, valorDoItem: valorDoItem, explicacaoValida: explicacaoValida, avaliarItem: avaliarItem,
     enviosAnteriores: enviosAnteriores, avaliarViagem: avaliarViagem, podeEscolherTipo: podeEscolherTipo, entregasDosItens: entregasDosItens
   };

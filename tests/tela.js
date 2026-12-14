@@ -107,13 +107,14 @@ async function main() {
       await rodar(`T.botao('Continuar')`);
       await esperar(`T.titulo() === 'Adicione o manifesto'`, 'a etapa 3');
       await rodar(`T.preencher('Número do manifesto', '175010'); T.preencher('Responsável');
-        T.preencher('Número do pedido', '6000009'); T.preencher('Peso', '3000'); T.botao('Adicionar pedido')`);
+        T.preencher('Número do pedido', '6000009'); T.preencher('Peso', '1.800+1200'); T.botao('Adicionar pedido')`);
       await esperar(`document.querySelectorAll('[data-item]').length === 1`, 'o pedido entrar na lista');
       await rodar(`T.preencher('Rota'); T.botao('Continuar')`);
       await esperar(`T.titulo() === 'Confira antes de confirmar'`, 'o resumo');
       await rodar(`T.botao('Confirmar')`);
       const l = await ate(async () => { const x = await linhas(175010); return x.length === 1 && x; }, 'o manifesto chegar à planilha');
       assert.strictEqual(l[0][3], 6000009);
+      assert.strictEqual(l[0][4], 3000);   // o peso digitado em partes chega somado
     });
 
     const abrirLancados = async () => {
