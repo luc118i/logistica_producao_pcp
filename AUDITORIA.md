@@ -22,8 +22,8 @@
 | 1 | **Alta** | A pasta não é um repositório git | Não há histórico nem volta segura do código | **Corrigido:** git local (sem cópia remota) |
 | 2 | **Alta** | "Removido do manifesto antigo" (p96) grava o antigo antes do novo, sem desfazer | Se a gravação do novo falhar, o pedido fica fora dos dois até "Tentar de novo". Se o envio for descartado, fica fora | **Corrigido (p101).** Sobra o caso de o Google encerrar a execução no meio: "Tentar de novo" |
 | 3 | **Alta** | Manifestos reais são lançados numa implantação marcada "(teste)" | Não dá para testar sem mexer no que está em uso. Confirmar qual é a planilha dessa implantação | Confirmar |
-| 4 | Média | `APP_LANCAMENTOS` é lida inteira, 3 vezes numa edição, e cresce sem limite | Gravar e listar ficam mais lentos a cada mês | Pendente |
-| 5 | Média | A trava de gravação cobre também espelho nas abas da equipe e base de erros | Duas pessoas gravando ao mesmo tempo podem ver "Outra gravação está em andamento" | Pendente |
+| 4 | Média | `APP_LANCAMENTOS` é lida inteira, 3 vezes numa edição, e cresce sem limite | Gravar e listar ficam mais lentos a cada mês | **Melhorado (p102):** lida 1 vez por gravação. A aba continua crescendo |
+| 5 | Média | A trava de gravação cobre também espelho nas abas da equipe e base de erros | Duas pessoas gravando ao mesmo tempo podem ver "Outra gravação está em andamento" | **Mantido:** ver "Onda 2" |
 | 6 | Média | `setup`, `conferirPlanilha`, `importarMotoristas`, `atualizarBaseDeErros` podiam ser chamadas pela tela por qualquer conta do domínio | Rodavam com a permissão do dono | **Corrigido (p100)** |
 | 7 | Média | Funções de leitura não exigem usuário identificado | O acesso já é só do domínio; qualquer conta dele lê os dados, menos o Relatório | Decisão sua |
 | 8 | Média | No celular, o topo fixo ocupava perto de 40% da tela | Pouco espaço para trabalhar | **Corrigido (p100)** |
@@ -64,6 +64,17 @@
 ## Onda 1 (p101)
 
 Git criado e item 2 corrigido (`LancamentoApi.js`, com teste; 153 passaram). O item 3 depende de conferir a propriedade `PLANILHA_ID` no editor do Apps Script.
+
+## Onda 2 (p102)
+
+| Edição de manifesto (simulação) | Antes | Depois |
+|---|---|---|
+| Leituras de faixa | 5 | 2 |
+| `APP_LANCAMENTOS` lida inteira | 3 | 1 |
+
+Depois de cada versão acrescentada, só a linha nova é relida. As outras operações medidas não mudaram. 154 testes passaram. Tempos reais não foram medidos.
+
+**Espelho e base de erros continuam dentro da trava.** O espelho procura a primeira linha livre e depois escreve: sem exclusividade, duas gravações poderiam escolher a mesma linha. O projeto só tem a trava do script, então soltar e pegar de novo não reduziria a espera total e abriria o risco de a cópia se perder. Eles ficam um pouco mais rápidos porque já não releem a base.
 
 ## Arquivos alterados na auditoria (p100)
 

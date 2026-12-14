@@ -80,12 +80,14 @@ function lerAba_(nomeAba, campos, planilha) {
   var r = mapearCabecalhos(cab, titulosDe(campos));
   if (r.faltando.length) throw new Error('A aba ' + nomeAba + ' está sem as colunas: ' + r.faltando.join(', ') + '. Rode a função "setup" no editor do Apps Script.');
   var valores = ult >= 2 ? sh.getRange(2, 1, ult - 1, larg).getValues() : [];
-  var objetos = valores.map(function (v, i) {
-    var o = { _linha: i + 2 };
-    campos.forEach(function (c) { o[c.id] = deCelula_(v[r.mapa[c.id] - 1], c.tipo); });
-    return o;
-  });
+  var objetos = valores.map(function (v, i) { return objetoDaLinha_(v, i + 2, campos, r.mapa); });
   return { sheet: sh, mapa: r.mapa, largura: larg, valores: valores, objetos: objetos };
+}
+
+function objetoDaLinha_(valores, linha, campos, mapa) {
+  var o = { _linha: linha };
+  campos.forEach(function (c) { o[c.id] = deCelula_(valores[mapa[c.id] - 1], c.tipo); });
+  return o;
 }
 
 function linhaDeObjeto_(o, campos, mapa, largura, base) {
@@ -149,22 +151,48 @@ function repoLerListaDeVeiculos_() {
 
 // ── lançamentos ─────────────────────────────────────────────────────────────
 
+/**
+ * A APP_LANCAMENTOS só cresce e era lida inteira várias vezes em cada gravação. Sob a trava só esta execução escreve
+ * nela, então a primeira leitura é guardada e acompanha as gravações. Fora da trava, cada leitura vai à planilha.
+ */
+var GUARDAR_LANCAMENTOS = false, LANCAMENTOS_LIDOS = null;
+
+function repoGuardarLeituras_(ligado) {
+  GUARDAR_LANCAMENTOS = ligado;
+  LANCAMENTOS_LIDOS = null;
+}
+
+function abaDeLancamentos_() {
+  if (LANCAMENTOS_LIDOS) return LANCAMENTOS_LIDOS;
+  var aba = lerAba_(CONFIG.ABA_LANCAMENTOS, CAMPOS_LANCAMENTO);
+  if (GUARDAR_LANCAMENTOS) LANCAMENTOS_LIDOS = aba;
+  return aba;
+}
+
 function repoLerLancamentos_() {
-  return lerAba_(CONFIG.ABA_LANCAMENTOS, CAMPOS_LANCAMENTO).objetos.filter(function (o) { return o.manifesto; });
+  return abaDeLancamentos_().objetos.filter(function (o) { return o.manifesto; });
 }
 
 function repoGravarLancamento_(linha) {
-  var aba = lerAba_(CONFIG.ABA_LANCAMENTOS, CAMPOS_LANCAMENTO);
-  anexarLinhas_(aba.sheet, [linhaDeObjeto_(linha, CAMPOS_LANCAMENTO, aba.mapa, aba.largura)], formatosDaLinha_(CAMPOS_LANCAMENTO, aba.mapa, aba.largura));
+  var aba = abaDeLancamentos_();
+  LANCAMENTOS_LIDOS = null;   // se a escrita falhar no meio, a próxima leitura volta à planilha
+  var n = anexarLinhas_(aba.sheet, [linhaDeObjeto_(linha, CAMPOS_LANCAMENTO, aba.mapa, aba.largura)], formatosDaLinha_(CAMPOS_LANCAMENTO, aba.mapa, aba.largura));
   SpreadsheetApp.flush();
+  if (!GUARDAR_LANCAMENTOS) return;
+  // só a linha nova é relida, para guardar o que a planilha de fato ficou mostrando
+  aba.objetos.push(objetoDaLinha_(aba.sheet.getRange(n, 1, 1, aba.largura).getValues()[0], n, CAMPOS_LANCAMENTO, aba.mapa));
+  LANCAMENTOS_LIDOS = aba;
 }
 
 /** Muda só a célula Gravação da tentativa mais recente daquele envio (as anteriores, que falharam, continuam como estão). */
 function repoMarcarGravacao_(idEnvio, gravacao) {
-  var aba = lerAba_(CONFIG.ABA_LANCAMENTOS, CAMPOS_LANCAMENTO);
+  var aba = abaDeLancamentos_(), guardada = LANCAMENTOS_LIDOS;
+  LANCAMENTOS_LIDOS = null;
   var ultima = aba.objetos.filter(function (o) { return o.idEnvio === idEnvio; }).pop();
   if (ultima) aba.sheet.getRange(ultima._linha, aba.mapa.gravacao).setValue(gravacao);
   SpreadsheetApp.flush();
+  if (ultima) ultima.gravacao = gravacao;
+  LANCAMENTOS_LIDOS = guardada;
 }
 
 // ── base de erros ───────────────────────────────────────────────────────────

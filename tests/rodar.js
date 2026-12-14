@@ -1793,4 +1793,16 @@ teste('removido do manifesto antigo: se o novo falhar, o antigo volta como estav
   assert.deepStrictEqual([doManifesto(amb, 175001).length, doManifesto(amb, 175009).length, r.outros[0].frete], [1, 1, 95]);
 });
 
+teste('velocidade: uma edição lê a APP_LANCAMENTOS uma vez só, e o que fica guardado não passa para a operação seguinte', () => {
+  const amb = criarAmbiente();
+  const reg = lancar(amb), ler = amb.ctx.lerAba_;
+  let leituras = 0;
+  amb.ctx.lerAba_ = (nome, ...resto) => { if (nome === 'APP_LANCAMENTOS') leituras++; return ler(nome, ...resto); };
+  const r = j(amb.ctx.lancSalvar(editar(reg, { motorista: { nome: 'Rui', placa: 'CCC-0C03' } })));
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(leituras, 1);
+  assert.deepStrictEqual(r.registro, j(amb.ctx.lancDaData(hoje)).filter((x) => x.numero === r.registro.numero).map((x) => { delete x.semLinhas; return x; })[0]);
+  assert.strictEqual(leituras, 2);
+});
+
 console.log(n + '/' + n + ' testes do Lançar frete (P.C.P) OK');

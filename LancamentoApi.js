@@ -15,7 +15,8 @@ function lancExigirAba_() {
 function lancComTrava_(fn) {
   var trava = LockService.getScriptLock();
   if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
-  try { return fn(); } finally { trava.releaseLock(); }
+  repoGuardarLeituras_(true);
+  try { return fn(); } finally { repoGuardarLeituras_(false); trava.releaseLock(); }
 }
 
 /** Só grava quem o Google identifica: sem e-mail não há como saber quem lançou nem o que a conta pode fazer. */
