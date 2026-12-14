@@ -1,0 +1,169 @@
+<script>
+  // ── Viagens, só de consulta: um pedido em todas as datas, e a programação do período com a mensagem do WhatsApp ──
+  var consulta = {
+    parte: 'pedido', numero: '', achado: null, buscando: false, erro: '',
+    de: '', ate: '', prog: null, lendo: false, erroProg: '', local: '', placa: '', texto: null, vez: 0
+  };
+  var DIAS_DA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+  function diaComSemana(iso) { return iso ? DIAS_DA_SEMANA[new Date(iso + 'T12:00:00').getDay()] + ', ' + dataBR(iso) : ''; }
+  function daquiA(dias) { var d = new Date(hojeISO() + 'T12:00:00'); d.setDate(d.getDate() + dias); return d.toISOString().slice(0, 10); }
+  function naConsulta() { return estado.passo === 1 && !estado.edicao && estado.aba === 'viagens' && !!$('consulta'); }
+
+  function abrirConsulta() {
+    if (!consulta.de) { consulta.de = hojeISO(); consulta.ate = daquiA(6); }
+    if (consulta.parte === 'programacao') carregarProximas();
+  }
+
+  function desenharConsulta(m) {
+    m.appendChild(h('h1', { texto: 'Viagens', tabindex: '-1', id: 'titulo' }));
+    var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação']];
+    m.appendChild(h('div', { 'class': 'abas duas', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
+      var b = botao(x[1], function () { consulta.parte = x[0]; desenhar(); if (x[0] === 'programacao') carregarProximas(); }, 'leve');
+      b.setAttribute('aria-pressed', consulta.parte === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'consulta:' + x[0]);
+      return b;
+    })));
+    var caixa = h('div', { id: 'consulta' });
+    m.appendChild(caixa);
+    if (consulta.parte === 'pedido') partePedido(caixa); else parteProgramacao(caixa);
+  }
+
+  // ── consultar pedido ──
+  function partePedido(caixa) {
+    var entradaDoPedido = h('input', { type: 'search', inputmode: 'numeric', autocomplete: 'off', maxlength: 14, placeholder: '0.000.000', 'data-foco': 'numeroDaConsulta' });
+    entradaDoPedido.value = consulta.numero;
+    entradaDoPedido.addEventListener('input', function () { consulta.numero = entradaDoPedido.value; });
+    var formulario = h('form', { 'class': 'caixa busca-pedido' }, [
+      campo('Número do pedido', entradaDoPedido, 'consultaPedido', false),
+      h('button', { type: 'submit', 'class': 'btn primario', texto: 'Consultar' })
+    ]);
+    formulario.addEventListener('submit', function (ev) { ev.preventDefault(); consultarViagem(); });
+    caixa.appendChild(formulario);
+    var saida = h('div', { id: 'achados', role: 'status' });
+    caixa.appendChild(saida);
+    mostrarAchados(saida);
+  }
+
+  function consultarViagem() {
+    var vez = ++consulta.vez;
+    consulta.buscando = true; consulta.erro = ''; consulta.achado = null;
+    redesenharAchados();
+    servidor('lancViagensConsultar', [consulta.numero]).then(function (r) {
+      if (vez !== consulta.vez) return;
+      consulta.buscando = false;
+      if (r.ok) consulta.achado = r; else consulta.erro = r.problemas.join(' ');
+      redesenharAchados();
+    }).catch(function (e) { if (vez !== consulta.vez) return; consulta.buscando = false; consulta.erro = e.message; redesenharAchados(); });
+  }
+  function redesenharAchados() { var s = $('achados'); if (s && naConsulta()) mostrarAchados(s); }
+
+  function mostrarAchados(saida) {
+    saida.textContent = '';
+    if (consulta.buscando) { saida.appendChild(h('p', { 'class': 'meta', texto: 'Consultando a planilha…' })); return; }
+    if (consulta.erro) { saida.appendChild(h('p', { 'class': 'nota erro', texto: consulta.erro })); return; }
+    var r = consulta.achado;
+    if (!r) return;
+    if (!r.linhas.length) { saida.appendChild(h('p', { 'class': 'nota aviso', texto: 'Nenhuma viagem com o pedido ' + milhar(r.pedido) + ' na Cronograma de viagens.' })); return; }
+    if (r.linhas.length > 1) saida.appendChild(h('p', { 'class': 'nota aviso', texto: 'O pedido ' + milhar(r.pedido) + ' aparece em ' + r.linhas.length + ' linhas. Confira qual vale antes de informar o cliente.' }));
+    r.linhas.forEach(function (l) {
+      var dado = function (rotulo, valor) { return h('div', {}, [h('small', { texto: rotulo }), h('span', { 'class': 'num', texto: valor })]); };
+      saida.appendChild(h('section', { 'class': 'caixa achado' }, [
+        h('h2', { texto: l.data ? diaComSemana(l.data) : 'Sem data legível' + (l.dataEscrita ? ' (' + l.dataEscrita + ')' : '') }),
+        h('div', { 'class': 'dados' }, [
+          dado('Destino', l.local || 'não informado'),
+          dado('Veículo', l.placa ? [l.placa, l.tipo].filter(Boolean).join(' · ') : 'ainda sem veículo'),
+          dado('Motorista', l.motorista || 'não informado'),
+          dado('Peso', l.peso > 0 ? kg(l.peso) : 'não informado')
+        ]),
+        l.obs ? h('p', { 'class': 'meta', texto: 'Observação: ' + l.obs }) : null,
+        h('p', { 'class': 'meta num', texto: 'Linha ' + l.linha + ' da planilha' })
+      ]));
+    });
+  }
+
+  // ── programação do período e a mensagem ──
+  function carregarProximas() {
+    var vez = ++consulta.vez;
+    consulta.lendo = true; consulta.erroProg = ''; consulta.buscando = false;
+    redesenharProximas();
+    servidor('lancViagensProximas', [{ de: consulta.de, ate: consulta.ate }]).then(function (r) {
+      if (vez !== consulta.vez) return;
+      consulta.lendo = false; consulta.texto = null;
+      if (r.ok) consulta.prog = r; else { consulta.prog = null; consulta.erroProg = r.problemas.join(' '); }
+      redesenharProximas();
+    }).catch(function (e) { if (vez !== consulta.vez) return; consulta.lendo = false; consulta.prog = null; consulta.erroProg = e.message; redesenharProximas(); });
+  }
+  function redesenharProximas() { var s = $('proximas'); if (s && naConsulta()) mantendoFoco([s], function () { mostrarProximas(s); }); }
+
+  function parteProgramacao(caixa) {
+    var periodo = function (rotulo, chave) {
+      var el = h('input', { type: 'date', 'data-foco': 'consulta:' + chave });
+      el.value = consulta[chave];
+      el.addEventListener('change', function () { if (el.value) { consulta[chave] = el.value; carregarProximas(); } });
+      return campo(rotulo, el, 'consulta' + chave, false);
+    };
+    caixa.appendChild(h('div', { 'class': 'campos periodo' }, [periodo('De', 'de'), periodo('Até', 'ate')]));
+    var saida = h('div', { id: 'proximas' });
+    caixa.appendChild(saida);
+    mostrarProximas(saida);
+  }
+
+  function mostrarProximas(saida) {
+    saida.textContent = '';
+    if (consulta.lendo) { saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Lendo a planilha…' })); return; }
+    if (consulta.erroProg) { saida.appendChild(h('p', { 'class': 'nota erro', role: 'alert', texto: consulta.erroProg })); return; }
+    if (!consulta.prog) return;
+    var todas = consulta.prog.linhas;
+    var filtro = function (rotulo, chave, vazio, valores) {
+      if (consulta[chave] && valores.indexOf(consulta[chave]) < 0) consulta[chave] = '';
+      var el = h('select', { 'data-foco': 'consulta:' + chave }, [h('option', { value: '', texto: vazio })].concat(valores.map(function (v) { return h('option', { value: v, texto: v }); })));
+      el.value = consulta[chave];
+      el.addEventListener('change', function () { consulta[chave] = el.value; consulta.texto = null; redesenharProximas(); });
+      return campo(rotulo, el, 'consulta' + chave, false);
+    };
+    var semRepetir = function (chave) { return todas.map(function (l) { return l[chave]; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).sort(); };
+    saida.appendChild(h('div', { 'class': 'campos' }, [filtro('Destino', 'local', 'Todos', semRepetir('local')), filtro('Veículo', 'placa', 'Todos', semRepetir('placa'))]));
+    var linhas = todas.filter(function (l) { return (!consulta.local || l.local === consulta.local) && (!consulta.placa || l.placa === consulta.placa); });
+    if (!linhas.length) { saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Nenhuma viagem nesse período.' })); return; }
+    var grupos = R.viagensPorCarro(linhas), total = linhas.reduce(function (t, l) { return R.arred(t + l.peso); }, 0);
+    var incompletos = linhas.filter(function (l) { return !l.placa || !l.local || !(l.peso > 0); }).length;
+    saida.appendChild(h('p', { 'class': 'meta num mt-2', role: 'status', texto: quantidade(linhas.length, 'pedido', 'pedidos') + ' · ' + kg(total) }));
+    if (incompletos) saida.appendChild(h('p', { 'class': 'nota aviso', texto: quantidade(incompletos, 'pedido com informação incompleta', 'pedidos com informação incompleta') + ' (veículo, destino ou peso).' }));
+
+    var area = h('textarea', { rows: 10, 'data-foco': 'consulta:mensagem' });
+    area.value = consulta.texto === null ? R.mensagemDeViagens(linhas) : consulta.texto;
+    area.addEventListener('input', function () { consulta.texto = area.value; });
+    var aviso = h('p', { 'class': 'meta', role: 'status' });
+    saida.appendChild(h('section', { 'class': 'caixa mensagem-viagens' }, [
+      h('h2', { texto: 'Mensagem para o WhatsApp' }),
+      campo('Revise antes de copiar', area, 'consultaMensagem', false),
+      h('div', { 'class': 'acoes mt-2' }, [botao('Copiar mensagem', function () { copiarTexto(area, aviso); }, 'primario')]),
+      aviso
+    ]));
+
+    var dia = '';
+    grupos.forEach(function (g) {
+      if (g.data !== dia) { dia = g.data; saida.appendChild(h('h2', { 'class': 'titulo-lista', texto: diaComSemana(dia) })); }
+      saida.appendChild(h('section', { 'class': 'caixa carro' }, [
+        h('div', { 'class': 'topo' }, [h('strong', { texto: g.local || 'Destino não informado' }), h('span', { 'class': 'num', texto: kg(g.peso) })]),
+        h('p', { 'class': 'meta', texto: g.placa ? [g.placa, g.tipo, g.motorista].filter(Boolean).join(' · ') : 'Ainda sem veículo' }),
+        h('ul', { 'class': 'pedidos-carro' }, g.linhas.map(function (l) {
+          return h('li', {}, [h('span', { 'class': 'num', texto: milhar(l.pedido) }), h('span', { 'class': 'num', texto: l.peso > 0 ? kg(l.peso) : 'sem peso' })]);
+        }))
+      ]));
+    });
+  }
+
+  /** Copia o texto; onde o navegador não deixa (a tela roda dentro do Google), sobra selecionar e copiar. */
+  function copiarTexto(area, aviso) {
+    var pronto = function () { aviso.textContent = 'Mensagem copiada. Cole no WhatsApp.'; };
+    var naMao = function () {
+      area.focus(); area.select();
+      var foi = false;
+      try { foi = document.execCommand('copy'); } catch (e) { foi = false; }
+      if (foi) pronto(); else aviso.textContent = 'Não deu para copiar sozinho: o texto está selecionado, copie com Ctrl+C ou segurando o dedo nele.';
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(area.value).then(pronto, naMao);
+    else naMao();
+  }
+</script>

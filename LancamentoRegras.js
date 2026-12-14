@@ -41,6 +41,32 @@ function criarRegrasLancamento_(config) {
     return { total: arred(partes.reduce(function (s, n) { return s + n; }, 0)), partes: partes };
   }
 
+  /** As linhas da Cronograma agrupadas por data, veículo e destino, em ordem de data. */
+  function viagensPorCarro(linhas) {
+    var por = {}, grupos = [];
+    linhas.forEach(function (l) {
+      var chave = [l.data, l.placa, l.local].join('|');
+      if (!por[chave]) grupos.push(por[chave] = { data: l.data, placa: l.placa, local: l.local, tipo: l.tipo, motorista: l.motorista, peso: 0, linhas: [] });
+      por[chave].linhas.push(l);
+      por[chave].peso = arred(por[chave].peso + l.peso);
+    });
+    return grupos.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+  }
+
+  /** O texto pronto para colar no WhatsApp. Quem envia é a pessoa: aqui só se monta. */
+  function mensagemDeViagens(linhas) {
+    var semana = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    var quilos = function (n) { return n.toLocaleString('pt-BR') + ' kg'; };
+    var dia = '', saida = ['*PROGRAMAÇÃO DE VIAGENS*'];
+    viagensPorCarro(linhas).forEach(function (g) {
+      if (g.data !== dia) { dia = g.data; var p = dia.split('-'); saida.push('', '📅 *' + semana[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + ', ' + p[2] + '/' + p[1] + '*'); }
+      saida.push('', '🚚 Veículo: ' + (g.placa || 'a definir'), '📍 Destino: ' + (g.local || 'não informado'), 'Pedidos:');
+      g.linhas.forEach(function (l) { saida.push('• ' + milhar(l.pedido) + ' — ' + (l.peso > 0 ? quilos(l.peso) : 'peso não informado')); });
+      saida.push('⚖️ Peso total: ' + quilos(g.peso));
+    });
+    return saida.join('\n');
+  }
+
   function contaAutorizada(conta) { return String(conta || '').trim().toLowerCase() === REGRAS.contaAcimaDoMaximo; }
 
   /**
@@ -543,7 +569,7 @@ function criarRegrasLancamento_(config) {
     avaliarLancamento: avaliarLancamento, descreverMudancas: descreverMudancas, descreverPedido: descreverPedido, NOMES_TIPO: NOMES_TIPO, DIGITOS: DIGITOS,
     validarCancelamento: validarCancelamento, MOTIVO_RETIRADA: MOTIVO_RETIRADA, retirarPedidos: retirarPedidos, bloqueioDeEdicao: bloqueioDeEdicao, liberacoes: liberacoes, compararLancamento: compararLancamento,
     TIPOS_VEICULO: TIPOS_VEICULO, normalizarPlaca: normalizarPlaca, validarMotorista: validarMotorista, validarManifesto: validarManifesto, dataLimite: dataLimite, validarNovoPedido: validarNovoPedido,
-    REGRAS: REGRAS, TIPOS: TIPOS, textosDosAlertas: textosDosAlertas, TIPOS_DE_ERRO: config.tiposDeErro, GRUPOS_DO_QUE_ACONTECEU: config.gruposDoQueAconteceu, soTrocaDeProvisorio: soTrocaDeProvisorio, problemaDoTipoDeErro: problemaDoTipoDeErro, textoTrocaParaTonelada: textoTrocaParaTonelada, milhar: milhar, moeda: moeda, arred: arred, lerNumero: lerNumero, lerSoma: lerSoma, pisoDoVeiculo: pisoDoVeiculo, sugerirTipo: sugerirTipo,
+    REGRAS: REGRAS, TIPOS: TIPOS, textosDosAlertas: textosDosAlertas, TIPOS_DE_ERRO: config.tiposDeErro, GRUPOS_DO_QUE_ACONTECEU: config.gruposDoQueAconteceu, soTrocaDeProvisorio: soTrocaDeProvisorio, problemaDoTipoDeErro: problemaDoTipoDeErro, textoTrocaParaTonelada: textoTrocaParaTonelada, milhar: milhar, moeda: moeda, arred: arred, lerNumero: lerNumero, lerSoma: lerSoma, viagensPorCarro: viagensPorCarro, mensagemDeViagens: mensagemDeViagens, pisoDoVeiculo: pisoDoVeiculo, sugerirTipo: sugerirTipo,
     custoPadrao: custoPadrao, valorDoItem: valorDoItem, explicacaoValida: explicacaoValida, avaliarItem: avaliarItem,
     enviosAnteriores: enviosAnteriores, avaliarViagem: avaliarViagem, podeEscolherTipo: podeEscolherTipo, entregasDosItens: entregasDosItens
   };

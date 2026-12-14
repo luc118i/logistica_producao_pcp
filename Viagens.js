@@ -197,6 +197,52 @@ function viagensLocaisComuns_(linhas) {
   return Object.keys(vezes).sort(function (a, b) { return vezes[b] - vezes[a] || (a < b ? -1 : 1); }).slice(0, 40);
 }
 
+// ── consulta (só leitura) ───────────────────────────────────────────────────
+
+/** Todas as linhas do cronograma, ou o motivo de não dar para ler. */
+function viagensParaConsulta_() {
+  var sh = planilha_().getSheetByName(CONFIG.VIAGENS.ABA), col = sh && viagensColunas_(sh);
+  if (!col) return { problema: 'Não achei a aba "' + CONFIG.VIAGENS.ABA + '" com o cabeçalho esperado.' };
+  return { linhas: viagensTodas_({ sh: sh, col: col }) };
+}
+
+/** O que a consulta mostra de cada linha: sem o frete, que não é assunto de quem informa o cliente. */
+function viagensMostrar_(linhas) {
+  var veiculo = viagensVeiculos_();
+  return linhas.map(function (l) {
+    var v = l.placa ? veiculo(l.placa) : {};
+    return { linha: l.linha, data: l.data, dataEscrita: l.dataEscrita, pedido: l.pedido.replace(/[.\s]/g, ''), local: l.local, placa: l.placa,
+      tipo: v.tipo || '', motorista: v.motorista || '', peso: l.peso, obs: l.obs };
+  });
+}
+
+/** Todas as linhas de um pedido, da data mais nova para a mais antiga. Repetições aparecem todas. */
+function lancViagensConsultar(numero) {
+  return api_('lancViagensConsultar', function () {
+    var n = String(numero || '').replace(/[.\s]/g, '');
+    if (!/^\d{5,9}$/.test(n)) return { ok: false, problemas: ['Digite o número do pedido, só com números.'] };
+    var lido = viagensParaConsulta_();
+    if (lido.problema) return { ok: false, problemas: [lido.problema] };
+    var achadas = lido.linhas.filter(function (l) { return l.pedido.replace(/[.\s]/g, '') === n; })
+      .sort(function (a, b) { return a.data === b.data ? b.linha - a.linha : a.data < b.data ? 1 : -1; });
+    return { ok: true, pedido: n, linhas: viagensMostrar_(achadas) };
+  });
+}
+
+/** As linhas com data dentro do período (até 31 dias). @param envio {de, ate} */
+function lancViagensProximas(envio) {
+  return api_('lancViagensProximas', function () {
+    var e = envio || {}, de = viagensDataValida_(e.de), ate = viagensDataValida_(e.ate);
+    if (!de || !ate || ate < de) return { ok: false, problemas: ['Confira o período: a data final não pode ser antes da inicial.'] };
+    if ((Date.parse(ate) - Date.parse(de)) / 86400000 > 30) return { ok: false, problemas: ['Escolha um período de até 31 dias.'] };
+    var lido = viagensParaConsulta_();
+    if (lido.problema) return { ok: false, problemas: [lido.problema] };
+    var doPeriodo = lido.linhas.filter(function (l) { return l.data >= de && l.data <= ate; })
+      .sort(function (a, b) { return a.data === b.data ? a.linha - b.linha : a.data < b.data ? -1 : 1; });
+    return { ok: true, de: de, ate: ate, linhas: viagensMostrar_(doPeriodo) };
+  });
+}
+
 // ── gravação na aba da equipe ───────────────────────────────────────────────
 
 function viagensAbrir_() {

@@ -1544,6 +1544,28 @@ teste('separação no armazém: colunas pelo nome; sem a aba ou sem a planilha n
   assert.match(e.motivo, /Data da entrega/);
 });
 
+teste('viagens: consulta por pedido traz todas as linhas, e o período não escreve na aba', () => {
+  const amb = criarAmbiente({ abas: [abaDeViagens([[new Date(2026, 10, 9), 6000001, 500, 'JHV-9H16', 'POSSE-GO', 'TUBO'], [new Date(2026, 10, 12), 6000001, 500, '', 'POSSE-GO'], [new Date(2026, 10, 10), 6000002, 1200, 'JHV-9H16', 'UNAI-MG']])] });
+  const aba = amb.pcp.getSheetByName('Cronograma de viagens 2'), antes = JSON.stringify(aba.celulas);
+  const r = j(amb.ctx.lancViagensConsultar('6.000.001'));
+  assert.deepStrictEqual(r.linhas.map((l) => [l.data, l.placa, l.peso, l.obs]), [['2026-11-12', '', 500, ''], ['2026-11-09', 'JHV-9H16', 500, 'TUBO']]);
+  assert.strictEqual(j(amb.ctx.lancViagensConsultar('6999999')).linhas.length, 0);
+  assert.strictEqual(j(amb.ctx.lancViagensConsultar('abc')).ok, false);
+  const p = j(amb.ctx.lancViagensProximas({ de: '2026-11-09', ate: '2026-11-10' }));
+  assert.deepStrictEqual(p.linhas.map((l) => l.pedido), ['6000001', '6000002']);
+  assert.strictEqual(j(amb.ctx.lancViagensProximas({ de: '2026-11-10', ate: '2026-11-09' })).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensProximas({ de: '2026-10-01', ate: '2026-11-09' })).ok, false);
+  assert.strictEqual(JSON.stringify(aba.celulas), antes);
+});
+
+teste('mensagem do WhatsApp: agrupa por data, veículo e destino, com o total de cada carro', () => {
+  const R = criarAmbiente().ctx.regrasLancamento_();
+  const l = (data, pedido, placa, local, peso) => ({ data, pedido, placa, local, peso });
+  const texto = R.mensagemDeViagens([l('2026-11-10', '6000003', '', 'UNAI-MG', 0), l('2026-11-09', '6000001', 'JHV-9H16', 'POSSE-GO', 500), l('2026-11-09', '6000002', 'JHV-9H16', 'POSSE-GO', 700.5)]);
+  assert.strictEqual(texto, ['*PROGRAMAÇÃO DE VIAGENS*', '', '📅 *segunda, 09/11*', '', '🚚 Veículo: JHV-9H16', '📍 Destino: POSSE-GO', 'Pedidos:', '• 6.000.001 — 500 kg', '• 6.000.002 — 700,5 kg', '⚖️ Peso total: 1.200,5 kg',
+    '', '📅 *terça, 10/11*', '', '🚚 Veículo: a definir', '📍 Destino: UNAI-MG', 'Pedidos:', '• 6.000.003 — peso não informado', '⚖️ Peso total: 0 kg'].join('\n'));
+});
+
 // ── capacidade do dia ───────────────────────────────────────────────────────
 const hojeBR = hoje.slice(8, 10) + '/' + hoje.slice(5, 7) + '/' + hoje.slice(0, 4);
 const CAMINHOES = () => abaDeVeiculos([

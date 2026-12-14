@@ -384,6 +384,14 @@
     .viagem > .quem { grid-column: auto; }
   }
   .linha-motorista { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; }
+  .abas.duas { grid-template-columns: repeat(2, 1fr); }
+  .busca-pedido { display: flex; gap: var(--e-3); align-items: flex-end; }
+  .busca-pedido .campo { flex: 1; }
+  .achado .dados { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--e-3); margin-top: var(--e-3); }
+  .achado .dados small { display: block; color: var(--texto-3); font-size: var(--fs-xs); }
+  .mensagem-viagens textarea { min-height: 220px; }
+  .pedidos-carro { list-style: none; padding: 0; margin: var(--e-2) 0 0; }
+  .pedidos-carro li { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--borda); }
   .somar-peso { display: none; }
   @media (pointer: coarse), (max-width: 599px) { .lf .btn.somar-peso:not([hidden]) { display: inline-flex; min-width: 44px; justify-content: center; font-size: var(--fs-lg); } }
   .lf .btn.perigo, .lf-rod .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }

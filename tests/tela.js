@@ -163,6 +163,17 @@ async function main() {
       assert.strictEqual(JSON.stringify(await linhas(175002)), antes);
     });
 
+    await passo('Viagens: consultar um pedido e montar a mensagem do WhatsApp', async () => {
+      await rodar(`T.botao('Viagens', document.querySelector('nav'))`);
+      await esperar(`T.titulo() === 'Viagens'`, 'a seção abrir');
+      await rodar(`(() => { const c = document.querySelector('#consulta input'); c.value = '8000001'; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await rodar(`T.botao('Consultar', document.getElementById('consulta'))`);
+      await esperar(`document.querySelectorAll('#achados .achado').length === 2`, 'as duas linhas do pedido');
+      await rodar(`T.botao('Programação', document.querySelector('#conteudo .abas.duas'))`);
+      await esperar(`!!document.querySelector('#proximas textarea')`, 'a programação');
+      assert.ok(await rodar(`document.querySelector('#proximas textarea').value.startsWith('*PROGRAMAÇÃO DE VIAGENS*')`));
+    });
+
     await passo('as outras seções abrem', async () => {
       await rodar(`T.botao('Programação', document.querySelector('nav'))`);
       await esperar(`T.titulo() === 'Programação do dia' && !!document.querySelector('.painel-dia table')`, 'a Programação');

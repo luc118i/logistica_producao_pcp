@@ -101,7 +101,7 @@ const pagina = (conta) => ler('LancarFrete')
   .replace(/<\?!=\s*incluirScript_\('(\w+)'\);?\s*\?>/g, (m, nome) => ctx.incluirScript_(nome))
   .replace(/<\?!=\s*incluir_\('(\w+)'\);?\s*\?>/g, (m, nome) => ler(nome))
   .replace('<?!= regras ?>', () => '(' + ctx.criarRegrasLancamento_.toString() + ')(' + json(ctx.configRegrasLancamento_()) + ')')
-  .replace('<?!= sessao ?>', () => json({ conta, versao: ctx.CONFIG.VERSAO, nomeApp: ctx.CONFIG.NOME_APP, urlApp: '', provisorio: ctx.CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: ctx.CONFIG.LANCAMENTO.NOME_FROTA, relatorio: ctx.podeVerRelatorio_(conta), programacao: ctx.CONFIG.PROGRAMACAO, viagens: ctx.CONFIG.VIAGENS.NA_TELA }))
+  .replace('<?!= sessao ?>', () => json({ conta, versao: ctx.CONFIG.VERSAO, nomeApp: ctx.CONFIG.NOME_APP, urlApp: '', provisorio: ctx.CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: ctx.CONFIG.LANCAMENTO.NOME_FROTA, relatorio: ctx.podeVerRelatorio_(conta), programacao: ctx.CONFIG.PROGRAMACAO, viagens: ctx.CONFIG.VIAGENS.NA_TELA, viagensEdicao: ctx.CONFIG.VIAGENS.EDICAO }))
   .replace('</head>', () => PONTE + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Produção P.C.P (prévia local, dados fictícios)</title></head>');
 
 /** As linhas preenchidas da aba, com a letra de cada coluna. */

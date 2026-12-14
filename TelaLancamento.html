@@ -5,13 +5,13 @@
     if (!estado.edicao) {
       var abas = [['novo', 'Lançar novo'], ['lancados', 'Editar lançado'], ['programacao', 'Programação']].concat(SESSAO.viagens ? [['viagens', 'Viagens']] : [], SESSAO.relatorio ? [['relatorio', 'Relatório']] : []);
       m.appendChild(h('nav', { 'aria-label': 'Seções' }, h('div', { 'class': 'abas ' + (abas.length === 5 ? 'cinco' : abas.length === 4 ? 'quatro' : '') }, abas.map(function (x) {
-        var b = botao(x[1], function () { estado.aba = x[0]; estado.cadastro = null; estado.mensagem = ''; desenhar(); if (x[0] === 'novo') carregarChegada(); if (x[0] === 'lancados') carregarDoDia(); if (x[0] === 'relatorio') carregarRelatorio(relatorio.mes); if (x[0] === 'programacao') { prog.form = null; prog.escolhendoCarro = false; carregarProgramacao(); } if (x[0] === 'viagens') { viagens.tela = 'calendario'; viagens.aviso = null; carregarViagens(viagens.mes); } }, 'leve');
+        var b = botao(x[1], function () { estado.aba = x[0]; estado.cadastro = null; estado.mensagem = ''; desenhar(); if (x[0] === 'novo') carregarChegada(); if (x[0] === 'lancados') carregarDoDia(); if (x[0] === 'relatorio') carregarRelatorio(relatorio.mes); if (x[0] === 'programacao') { prog.form = null; prog.escolhendoCarro = false; carregarProgramacao(); } if (x[0] === 'viagens') { if (!SESSAO.viagensEdicao) abrirConsulta(); else { viagens.tela = 'calendario'; viagens.aviso = null; carregarViagens(viagens.mes); } } }, 'leve');
         b.setAttribute('aria-pressed', estado.aba === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'aba:' + x[0]);
         return b;
       }))));
       if (estado.aba === 'relatorio' && SESSAO.relatorio) { desenharRelatorio(m); return; }
       if (estado.aba === 'programacao') { desenharProgramacao(m); return; }
-      if (estado.aba === 'viagens') { desenharViagens(m); return; }
+      if (estado.aba === 'viagens') { if (SESSAO.viagensEdicao) desenharViagens(m); else desenharConsulta(m); return; }
       if (estado.aba === 'lancados') {
         m.appendChild(h('h1', { texto: 'Qual manifesto você vai editar?', tabindex: '-1', id: 'titulo' }));
         m.appendChild(h('p', { 'class': 'ajuda', texto: 'Aparecem os manifestos da data do topo, lançados por esta tela. Edite os pedidos ou o motorista, ou exclua o manifesto.' }));
