@@ -243,6 +243,92 @@ function lancViagensProximas(envio) {
   });
 }
 
+// ── quem pode gravar ────────────────────────────────────────────────────────
+
+function viagensPodeEditar_(conta) { return CONFIG.VIAGENS.EDITORES.indexOf(String(conta || '').trim().toLowerCase()) >= 0; }
+
+/** A tela esconde os botões, mas quem recusa a gravação é o servidor. */
+function viagensExigirEditor_() {
+  var u = lancExigirUsuario_();
+  if (!viagensPodeEditar_(u)) throw new Error('A sua conta só consulta as viagens. Cadastrar e editar é com a Logística.');
+  return u;
+}
+
+/** Uma linha como está na aba, campo a campo: é o que o formulário mostra e o que se confere antes de gravar. */
+function viagensRegistro_(a, linha) {
+  var v = a.sh.getRange(linha, 1, 1, a.sh.getLastColumn()).getValues()[0];
+  var texto = function (c) { return c < 0 || v[c] === null || v[c] === undefined ? '' : String(v[c]).trim(); };
+  var d = v[a.col.data], bruto = v[a.col.peso], peso = bruto === '' || bruto === null ? '' : numeroBR(bruto), data = '';
+  if (d instanceof Date) data = dataIsoDeDate_(d);
+  else { var lida = dataHoraBR(texto(a.col.data)); data = lida && !lida.invalida ? lida.iso : texto(a.col.data); }
+  return { data: data, pedido: viagensPedido_(v[a.col.pedido]), peso: typeof peso === 'number' ? peso : texto(a.col.peso), placa: texto(a.col.placa),
+    local: texto(a.col.local), obs: texto(a.col.obs), retorno: a.col.retorno >= 0 && v[a.col.retorno] === true, frete: texto(a.col.frete) };
+}
+var VIAGENS_CAMPOS = ['data', 'pedido', 'peso', 'placa', 'local', 'obs', 'retorno', 'frete'];
+
+/** O que o formulário precisa: as listas e, na edição, a linha como está agora. @param linha 0 = viagem nova */
+function lancViagensFormulario(linha) {
+  return api_('lancViagensFormulario', function () {
+    viagensExigirEditor_();
+    var a = viagensAbrir_(), n = Number(linha) || 0, linhas = viagensTodas_(a);
+    if (n && !linhas.some(function (l) { return l.linha === n; })) return { ok: false, problemas: ['A linha ' + n + ' não existe mais na planilha. Consulte de novo.'] };
+    return { ok: true, veiculos: viagensListaDeVeiculos_(), locais: viagensLocaisComuns_(linhas), registro: n ? viagensRegistro_(a, n) : null };
+  });
+}
+
+/**
+ * Edita uma linha. Só os campos que mudaram são conferidos e escritos, e só se a linha continua como o formulário a
+ * abriu. Trocar a placa marca ou desmarca a caixa "status", como ao gerar a viagem.
+ * @param envio {linha, antes, novo, confirmado}
+ */
+function lancViagensEditar(envio) {
+  return api_('lancViagensEditar', function () {
+    var usuario = viagensExigirEditor_(), R = regrasLancamento_(), e = envio || {}, n = Number(e.linha), antes = e.antes || {}, novo = Object.assign({}, e.novo);
+    var mudou = VIAGENS_CAMPOS.filter(function (c) { return novo[c] !== undefined && novo[c] !== antes[c]; }), problemas = [];
+    var tem = function (c) { return mudou.indexOf(c) >= 0; };
+    if (!mudou.length) return { ok: false, problemas: ['Nada foi alterado.'] };
+    if (tem('data') && !viagensDataValida_(novo.data)) problemas.push('Data inválida.');
+    if (tem('pedido')) {
+      novo.pedido = String(novo.pedido).replace(/[.\s]/g, '');
+      if (!new RegExp('^[1-9]\\d{' + (R.DIGITOS.pedido - 1) + '}$').test(novo.pedido)) problemas.push('O pedido tem ' + R.DIGITOS.pedido + ' dígitos.');
+    }
+    if (tem('peso') && !(typeof novo.peso === 'number' && novo.peso > 0 && novo.peso <= CONFIG.VIAGENS.PESO_MAXIMO_LINHA)) problemas.push('Informe o peso em quilos, até ' + CONFIG.VIAGENS.PESO_MAXIMO_LINHA + ' kg.');
+    if (tem('local')) { novo.local = viagensLocal_(String(novo.local).slice(0, 60)); if (!novo.local) problemas.push('Informe o destino.'); }
+    if (problemas.length) return { ok: false, problemas: problemas };
+    return lancComTrava_(function () {
+      var a = viagensAbrir_(), linhas = viagensTodas_(a);
+      if (!linhas.some(function (l) { return l.linha === n; })) return { ok: false, problemas: ['A linha ' + n + ' não existe mais na planilha. Consulte de novo.'] };
+      var agora = viagensRegistro_(a, n);
+      if (mudou.every(function (c) { return agora[c] === novo[c]; })) return { ok: true, repetido: true, linha: n };
+      if (VIAGENS_CAMPOS.some(function (c) { return agora[c] !== antes[c]; })) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. Nada foi alterado: abra a edição de novo.'] };
+      var colunas = { data: a.col.data, pedido: a.col.pedido, peso: a.col.peso, placa: a.col.placa, local: a.col.local, obs: a.col.obs, retorno: a.col.retorno, frete: a.col.frete };
+      if (mudou.some(function (c) { return colunas[c] < 0; })) return { ok: false, problemas: ['A aba não tem uma das colunas alteradas.'] };
+      if (tem('placa') && novo.placa) {
+        var da = viagensListaDeVeiculos_().filter(function (v) { return viagensChave_(v) === viagensChave_(novo.placa); })[0];
+        if (!da) return { ok: false, problemas: ['A placa ' + novo.placa + ' não está na lista da aba CONFIG.'] };
+        novo.placa = da;
+      }
+      if (tem('pedido') || tem('data')) {
+        var pedido = String(tem('pedido') ? novo.pedido : agora.pedido).replace(/[.\s]/g, ''), data = tem('data') ? novo.data : agora.data;
+        var outra = linhas.filter(function (l) { return l.linha !== n && l.data === data && l.pedido.replace(/[.\s]/g, '') === pedido; })[0];
+        if (outra) return { ok: false, problemas: ['O pedido ' + pedido + ' já está nesse dia (linha ' + outra.linha + ').'] };
+      }
+      mudou.forEach(function (c) {
+        var cel = a.sh.getRange(n, colunas[c] + 1), valor = novo[c];
+        if (c === 'data') { cel.setNumberFormats([['dd/mm/yyyy']]); valor = paraCelula_(valor, 'data'); }
+        else if (c === 'pedido') valor = Number(valor);
+        else if (c === 'retorno') valor = valor === true;
+        else if (c === 'local' || c === 'obs' || c === 'frete') valor = textoSeguro(valor, c === 'frete' ? 200 : c === 'obs' ? 120 : 60);
+        cel.setValue(valor);
+      });
+      if (tem('placa') && a.col.entregue >= 0) a.sh.getRange(n, a.col.entregue + 1).setValue(!!novo.placa);
+      SpreadsheetApp.flush();
+      registrarLog_('VIAGEM editada', usuario, 'linha ' + n + ': ' + mudou.map(function (c) { return c + ' "' + agora[c] + '" → "' + novo[c] + '"'; }).join('; '));
+      return { ok: true, linha: n };
+    });
+  });
+}
+
 // ── gravação na aba da equipe ───────────────────────────────────────────────
 
 function viagensAbrir_() {
@@ -269,7 +355,7 @@ function viagensDataBR_(iso) { return iso ? iso.split('-').reverse().join('/') :
  */
 function lancViagensMudarData(envio) {
   return api_('lancViagensMudarData', function () {
-    var usuario = lancExigirUsuario_(), e = envio || {}, de = viagensDataValida_(e.de), para = viagensDataValida_(e.para);
+    var usuario = viagensExigirEditor_(), e = envio || {}, de = viagensDataValida_(e.de), para = viagensDataValida_(e.para);
     var marcadas = Array.isArray(e.linhas) ? e.linhas.slice(0, CONFIG.PROGRAMACAO.MAX_ENTREGAS) : [];
     if (!de) throw new Error('Data de origem inválida.');
     if (!para) return { ok: false, problemas: ['Escolha a nova data.'] };
@@ -311,7 +397,7 @@ function viagensMudaramNaPlanilha_(todas, marcadas, data, comPlaca) {
  */
 function lancViagensPlaca(envio) {
   return api_('lancViagensPlaca', function () {
-    var usuario = lancExigirUsuario_(), e = envio || {}, data = viagensDataValida_(e.data), placa = String(e.placa || '').trim();
+    var usuario = viagensExigirEditor_(), e = envio || {}, data = viagensDataValida_(e.data), placa = String(e.placa || '').trim();
     var marcadas = Array.isArray(e.linhas) ? e.linhas.slice(0, CONFIG.PROGRAMACAO.MAX_ENTREGAS) : [];
     if (!data) throw new Error('Data inválida.');
     if (!marcadas.length) return { ok: false, problemas: ['Marque pelo menos um pedido.'] };
@@ -345,7 +431,7 @@ function lancViagensPlaca(envio) {
  */
 function lancViagensSeparacao(envio) {
   return api_('lancViagensSeparacao', function () {
-    var usuario = lancExigirUsuario_(), R = regrasLancamento_(), e = envio || {}, data = viagensDataValida_(e.data), id = String(e.idEnvio || '');
+    var usuario = viagensExigirEditor_(), R = regrasLancamento_(), e = envio || {}, data = viagensDataValida_(e.data), id = String(e.idEnvio || '');
     var marcadas = Array.isArray(e.linhas) ? e.linhas.slice(0, CONFIG.PROGRAMACAO.MAX_ENTREGAS) : [];
     if (!data || !/^lf-[a-z0-9-]{6,40}$/.test(id)) throw new Error('Dados do envio inválidos.');
     if (data < agoraTexto_('yyyy-MM-dd')) return { ok: false, problemas: ['A data ' + viagensDataBR_(data) + ' já passou: o sistema de ligação não separa datas passadas.'] };
@@ -411,7 +497,7 @@ function viagensLinhaLivre_(a, linhas) {
  */
 function lancViagensAdicionar(envio) {
   return api_('lancViagensAdicionar', function () {
-    var usuario = lancExigirUsuario_(), R = regrasLancamento_(), e = envio || {}, data = viagensDataValida_(e.data), problemas = [];
+    var usuario = viagensExigirEditor_(), R = regrasLancamento_(), e = envio || {}, data = viagensDataValida_(e.data), problemas = [];
     var pedido = String(e.pedido || '').replace(/[.\s]/g, ''), local = viagensLocal_(String(e.local || '').slice(0, 60));
     var peso = typeof e.peso === 'number' && isFinite(e.peso) ? arredondar2(e.peso) : 0;
     var obs = String(e.obs || '').trim().slice(0, 120), placa = String(e.placa || '').trim(), frete = String(e.frete || '').trim().slice(0, 200);

@@ -8,7 +8,7 @@ function doGet() {
   var pagina = HtmlService.createTemplateFromFile('LancarFrete');
   var json = function (v) { return JSON.stringify(v).replace(/</g, '\\u003c'); };
   pagina.regras = '(' + criarRegrasLancamento_.toString() + ')(' + json(configRegrasLancamento_()) + ')';
-  pagina.sessao = json({ conta: usuario_(), versao: CONFIG.VERSAO, nomeApp: CONFIG.NOME_APP, urlApp: '', provisorio: CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: CONFIG.LANCAMENTO.NOME_FROTA, relatorio: podeVerRelatorio_(usuario_()), programacao: CONFIG.PROGRAMACAO, viagens: CONFIG.VIAGENS.NA_TELA, viagensEdicao: CONFIG.VIAGENS.EDICAO });
+  pagina.sessao = json({ conta: usuario_(), versao: CONFIG.VERSAO, nomeApp: CONFIG.NOME_APP, urlApp: '', provisorio: CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: CONFIG.LANCAMENTO.NOME_FROTA, relatorio: podeVerRelatorio_(usuario_()), programacao: CONFIG.PROGRAMACAO, viagens: CONFIG.VIAGENS.NA_TELA, viagensEdicao: CONFIG.VIAGENS.EDICAO, viagensEditor: viagensPodeEditar_(usuario_()) });
   return pagina.evaluate()
     .setTitle('Produção')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')

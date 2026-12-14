@@ -2,7 +2,7 @@
   // ── Viagens, só de consulta: um pedido em todas as datas, e a programação do período com a mensagem do WhatsApp ──
   var consulta = {
     parte: 'pedido', numero: '', achado: null, buscando: false, erro: '',
-    de: '', ate: '', prog: null, lendo: false, erroProg: '', local: '', placa: '', texto: null, vez: 0
+    de: '', ate: '', prog: null, lendo: false, erroProg: '', local: '', placa: '', texto: null, vez: 0, form: null, salvo: ''
   };
   var DIAS_DA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -11,15 +11,19 @@
   function naConsulta() { return estado.passo === 1 && !estado.edicao && estado.aba === 'viagens' && !!$('consulta'); }
 
   function abrirConsulta() {
+    consulta.form = null; consulta.salvo = '';
     if (!consulta.de) { consulta.de = hojeISO(); consulta.ate = daquiA(6); }
     if (consulta.parte === 'programacao') carregarProximas();
   }
 
   function desenharConsulta(m) {
     m.appendChild(h('h1', { texto: 'Viagens', tabindex: '-1', id: 'titulo' }));
+    if (consulta.form) { formularioDaViagem(m); return; }
+    if (consulta.salvo) m.appendChild(h('p', { 'class': 'nota ok', role: 'status', texto: consulta.salvo }));
+    if (SESSAO.viagensEditor) m.appendChild(h('div', { 'class': 'acoes mb-3' }, [botao('+ Nova viagem', function () { abrirViagem(0); }, 'primario')]));
     var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação']];
     m.appendChild(h('div', { 'class': 'abas duas', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
-      var b = botao(x[1], function () { consulta.parte = x[0]; desenhar(); if (x[0] === 'programacao') carregarProximas(); }, 'leve');
+      var b = botao(x[1], function () { consulta.salvo = ''; consulta.parte = x[0]; desenhar(); if (x[0] === 'programacao') carregarProximas(); }, 'leve');
       b.setAttribute('aria-pressed', consulta.parte === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'consulta:' + x[0]);
       return b;
     })));
@@ -76,7 +80,8 @@
           dado('Peso', l.peso > 0 ? kg(l.peso) : 'não informado')
         ]),
         l.obs ? h('p', { 'class': 'meta', texto: 'Observação: ' + l.obs }) : null,
-        h('p', { 'class': 'meta num', texto: 'Linha ' + l.linha + ' da planilha' })
+        h('p', { 'class': 'meta num', texto: 'Linha ' + l.linha + ' da planilha' }),
+        SESSAO.viagensEditor ? h('div', { 'class': 'acoes mt-2' }, [botaoDeEditar(l)]) : null
       ]));
     });
   }
@@ -148,9 +153,106 @@
         h('div', { 'class': 'topo' }, [h('strong', { texto: g.local || 'Destino não informado' }), h('span', { 'class': 'num', texto: kg(g.peso) })]),
         h('p', { 'class': 'meta', texto: g.placa ? [g.placa, g.tipo, g.motorista].filter(Boolean).join(' · ') : 'Ainda sem veículo' }),
         h('ul', { 'class': 'pedidos-carro' }, g.linhas.map(function (l) {
-          return h('li', {}, [h('span', { 'class': 'num', texto: milhar(l.pedido) }), h('span', { 'class': 'num', texto: l.peso > 0 ? kg(l.peso) : 'sem peso' })]);
+          return h('li', {}, [h('span', { 'class': 'num', texto: milhar(l.pedido) }), h('span', { 'class': 'num', texto: l.peso > 0 ? kg(l.peso) : 'sem peso' }), SESSAO.viagensEditor ? botaoDeEditar(l) : null]);
         }))
       ]));
+    });
+  }
+
+  // ── nova viagem e edição (só quem a Logística liberou; o servidor confere de novo) ──
+  function botaoDeEditar(l) {
+    var b = botao('Editar', function () { abrirViagem(l.linha); });
+    b.setAttribute('aria-label', 'Editar o pedido ' + milhar(l.pedido) + ', linha ' + l.linha);
+    return b;
+  }
+  function numeroNaTela(n) { return typeof n === 'number' ? n.toLocaleString('pt-BR') : String(n || ''); }
+
+  function abrirViagem(linha) {
+    var f = consulta.form = { linha: linha, carregando: true, antes: null, v: null, veiculos: [], locais: [], problemas: [], confirmar: '', gravando: false };
+    consulta.salvo = '';
+    desenhar(); window.scrollTo(0, 0);
+    servidor('lancViagensFormulario', [linha]).then(function (r) {
+      if (consulta.form !== f) return;
+      f.carregando = false;
+      if (r.ok) {
+        f.veiculos = r.veiculos; f.locais = r.locais; f.antes = r.registro;
+        f.v = r.registro ? Object.assign({}, r.registro, { peso: numeroNaTela(r.registro.peso) })
+          : { data: hojeISO(), pedido: '', peso: '', placa: '', local: '', obs: '', retorno: false, frete: '' };
+      } else f.problemas = r.problemas;
+      desenhar();
+    }).catch(function (e) { if (consulta.form !== f) return; f.carregando = false; f.problemas = [e.message]; desenhar(); });
+  }
+  function fecharViagem() { consulta.form = null; desenhar(); if (consulta.parte === 'programacao') carregarProximas(); }
+
+  function formularioDaViagem(m) {
+    var f = consulta.form;
+    m.appendChild(h('h2', { texto: f.linha ? 'Editar viagem · linha ' + f.linha : 'Nova viagem' }));
+    if (f.carregando) { m.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Abrindo…' })); return; }
+    if (!f.v) { m.appendChild(h('p', { 'class': 'nota erro', role: 'alert', texto: f.problemas.join(' ') })); m.appendChild(botao('Voltar', fecharViagem, 'leve')); return; }
+    var entradaDe = function (chave, attrs) {
+      var el = h('input', Object.assign({ autocomplete: 'off', 'data-foco': 'viagem:' + chave }, attrs));
+      el.value = f.v[chave];
+      el.addEventListener('input', function () { f.v[chave] = el.value; f.confirmar = ''; });
+      return el;
+    };
+    var opcoes = f.veiculos.slice();
+    if (f.v.placa && opcoes.indexOf(f.v.placa) < 0) opcoes.unshift(f.v.placa);   // a placa que já está na linha continua à mostra
+    var veiculo = h('select', { 'data-foco': 'viagem:placa' }, [h('option', { value: '', texto: 'Sem veículo ainda' })].concat(opcoes.map(function (p) { return h('option', { value: p, texto: p }); })));
+    veiculo.value = f.v.placa;
+    veiculo.addEventListener('change', function () { f.v.placa = veiculo.value; f.confirmar = ''; });
+    var retorno = h('input', { type: 'checkbox', 'data-foco': 'viagem:retorno' });
+    retorno.checked = f.v.retorno;
+    retorno.addEventListener('change', function () { f.v.retorno = retorno.checked; });
+    var formulario = h('form', { 'class': 'caixa form-viagem', novalidate: '' }, [
+      h('div', { 'class': 'campos' }, [
+        campo('Data', entradaDe('data', { type: 'date' }), 'viagemData', true),
+        campo('Número do pedido', entradaDe('pedido', { inputmode: 'numeric', maxlength: 14 }), 'viagemPedido', true),
+        campo('Peso', entradaDe('peso', { inputmode: 'decimal', maxlength: 20 }), 'viagemPeso', true, '', { depois: 'kg' }),
+        campo('Veículo', veiculo, 'viagemPlaca', false),
+        campo('Destino', entradaDe('local', { maxlength: 60, list: 'destinosDaViagem' }), 'viagemLocal', true),
+        campo('Pedágio / lanche', entradaDe('obs', { maxlength: 120 }), 'viagemObs', false),
+        campo('Frete do pedido', entradaDe('frete', { maxlength: 200 }), 'viagemFrete', false)
+      ]),
+      h('datalist', { id: 'destinosDaViagem' }, f.locais.map(function (l) { return h('option', { value: l }); })),
+      h('label', { 'class': 'marcar-retorno' }, [retorno, h('span', { texto: 'Tem retorno' })]),
+      f.problemas.length ? h('p', { 'class': 'nota erro', role: 'alert', texto: f.problemas.join(' ') }) : null,
+      f.confirmar ? h('p', { 'class': 'nota aviso', role: 'alert', texto: f.confirmar + ' Toque de novo para gravar mesmo assim.' }) : null,
+      h('div', { 'class': 'acoes mt-2' }, [
+        botao('Cancelar', fecharViagem, 'leve'),
+        h('button', { type: 'submit', 'class': 'btn primario', disabled: f.gravando ? '' : null, texto: f.gravando ? 'Gravando…' : f.confirmar ? 'Gravar mesmo assim' : 'Salvar' })
+      ])
+    ]);
+    formulario.addEventListener('submit', function (ev) { ev.preventDefault(); salvarViagem(); });
+    m.appendChild(formulario);
+  }
+
+  function salvarViagem() {
+    var f = consulta.form;
+    if (!f || f.gravando) return;
+    var novo = Object.assign({}, f.v), soma = R.lerSoma(f.v.peso);
+    // o campo intocado vale o que está na planilha, mesmo que seja um texto antigo que não se lê como número
+    if (f.antes && f.v.peso === numeroNaTela(f.antes.peso)) novo.peso = f.antes.peso;
+    else if (soma) novo.peso = soma.total;
+    var funcao = f.linha ? 'lancViagensEditar' : 'lancViagensAdicionar';
+    var envio = f.linha ? { linha: f.linha, antes: f.antes, novo: novo } : Object.assign(novo, { confirmado: !!f.confirmar });
+    f.gravando = true; f.problemas = []; desenhar();
+    servidor(funcao, [envio]).then(function (r) {
+      if (consulta.form !== f) return;
+      f.gravando = false;
+      if (r.ok) {
+        var pedido = String(f.v.pedido).replace(/\D/g, '');
+        consulta.form = null;
+        consulta.salvo = 'Salvo na linha ' + r.linha + ' da planilha.';
+        if (consulta.parte === 'pedido') consulta.numero = pedido;
+        desenhar();
+        if (consulta.parte === 'pedido') consultarViagem(); else carregarProximas();
+        return;
+      }
+      f.problemas = r.problemas || []; f.confirmar = r.confirmar || '';
+      desenhar();
+    }).catch(function (e) {
+      if (consulta.form !== f) return;
+      f.gravando = false; f.problemas = ['Não sei se gravou: ' + e.message + ' Consulte o pedido antes de tentar de novo.']; desenhar();
     });
   }
 

@@ -1285,6 +1285,8 @@ teste('lista do bot: informa se o pedido digitado está na lista, sem bloquear n
 
 // ── viagens (Cronograma de viagens 2) ───────────────────────────────────────
 
+/** A conta dos testes entra na lista de quem grava. */
+const comEditor = (o) => { const a = criarAmbiente(o); a.ctx.CONFIG.VIAGENS.EDITORES.push('colaborador@soreparos.com.br'); return a; };
 const doMes = (dia) => new Date(2026, 10, dia);
 const cronograma = () => abaDeViagens([
   [doMes(3), 8000001, 4000, 'JHV-9H16', 'POSSE-GO', 'TUBO'],
@@ -1300,7 +1302,7 @@ const cronograma = () => abaDeViagens([
 ]);
 
 teste('viagens: o mês agrupado por dia, placa e destino, sem escrever na aba', () => {
-  const aba = cronograma(), amb = criarAmbiente({ abas: [aba], motoristas: [] });
+  const aba = cronograma(), amb = comEditor({ abas: [aba], motoristas: [] });
   const r = j(amb.ctx.lancViagens('2026-11'));
   assert.deepStrictEqual([r.primeiro <= '2026-09', r.ultimo >= '2026-11'], [true, true]);
   assert.deepStrictEqual(r.dias.map((d) => [d.d, d.pedidos, d.peso, d.semPlaca]), [['2026-11-03', 6, 20000.5, 3], ['2026-11-04', 1, 100, 1]]);
@@ -1316,7 +1318,7 @@ teste('viagens: o mês agrupado por dia, placa e destino, sem escrever na aba', 
 });
 
 teste('viagens: aponta peso impossível, data inválida e pedido repetido', () => {
-  const amb = criarAmbiente({ abas: [cronograma()] });
+  const amb = comEditor({ abas: [cronograma()] });
   const r = j(amb.ctx.lancViagens('2026-11'));
   assert.deepStrictEqual(r.pesosErrados.map((x) => [x.linha, x.pedido, x.peso]), [[22, '8000006', '11000000']]);
   assert.deepStrictEqual(r.datasErradas, [{ linha: 24, data: '31/11/2026', pedido: '8000007' }]);
@@ -1328,13 +1330,13 @@ teste('viagens: aponta peso impossível, data inválida e pedido repetido', () =
 teste('viagens: planilha sem a aba (ou sem o cabeçalho) explica em vez de quebrar', () => {
   assert.match(j(criarAmbiente().ctx.lancViagens('')).indisponivel, /Cronograma de viagens 2/);
   const torta = criarAba('Cronograma de viagens 2', [['qualquer coisa']]);
-  assert.match(j(criarAmbiente({ abas: [torta] }).ctx.lancViagens('')).indisponivel, /cabeçalho/);
+  assert.match(j(comEditor({ abas: [torta] }).ctx.lancViagens('')).indisponivel, /cabeçalho/);
 });
 
 const marcada = (d, i) => { const g = d.viagens.concat(d.semCarro)[i]; const l = g.linhas[0]; return { linha: l.linha, pedido: l.pedido, peso: l.peso, local: l.local }; };
 
 teste('viagens: mudar a data escreve só a coluna Data, e nada se a linha mudou na planilha', () => {
-  const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
+  const aba = cronograma(), amb = comEditor({ abas: [aba] });
   const dia = j(amb.ctx.lancViagens('2026-11')).dias[0], m = marcada(dia, 0);
   const envio = { de: '2026-11-03', para: '2026-11-09', linhas: [m] };
   const torto = j(amb.ctx.lancViagensMudarData({ de: envio.de, para: envio.para, linhas: [m, Object.assign({}, m, { linha: m.linha + 1 })] }));
@@ -1349,7 +1351,7 @@ teste('viagens: mudar a data escreve só a coluna Data, e nada se a linha mudou 
 });
 
 teste('viagens: pedido novo vai para a primeira linha livre, sem repetir no mesmo dia', () => {
-  const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
+  const aba = cronograma(), amb = comEditor({ abas: [aba] });
   const novo = { data: '2026-11-12', pedido: '8.100.001', peso: 850, local: 'posse (go)', placa: 'toc-01(f)', obs: '=TUBO' };
   const r = j(amb.ctx.lancViagensAdicionar(novo));
   assert.deepStrictEqual([r.ok, r.linha], [true, 26], JSON.stringify(r));
@@ -1364,7 +1366,7 @@ teste('viagens: pedido novo vai para a primeira linha livre, sem repetir no mesm
 });
 
 teste('viagens: pedido novo preenche as colunas da planilha, com a caixa "status" saindo da placa', () => {
-  const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
+  const aba = cronograma(), amb = comEditor({ abas: [aba] });
   assert.strictEqual(j(amb.ctx.lancViagens('2026-11')).tituloDaPlaca, 'TOC-03(F)');
   const r = j(amb.ctx.lancViagensAdicionar({ data: '2026-11-12', pedido: '8100009', peso: 10, local: 'POSSE-GO', placa: '', obs: 'TUBO', retorno: true, frete: '=Cliente X' }));
   assert.strictEqual(r.ok, true, JSON.stringify(r));
@@ -1381,7 +1383,7 @@ teste('viagens: pedido novo preenche as colunas da planilha, com a caixa "status
 
 teste('viagens: número de pedido em célula formatada como data volta a ser número', () => {
   const serial = 6701301, data = new Date(1899, 11, 30 + serial);
-  const amb = criarAmbiente({ abas: [abaDeViagens([[new Date(2026, 10, 3), data, 10, '', 'POSSE-GO']])] });
+  const amb = comEditor({ abas: [abaDeViagens([[new Date(2026, 10, 3), data, 10, '', 'POSSE-GO']])] });
   assert.strictEqual(j(amb.ctx.lancViagens('2026-11')).dias[0].semCarro[0].linhas[0].pedido, String(serial));
 });
 
@@ -1410,7 +1412,7 @@ teste('a tela não tem duas funções com o mesmo nome (a segunda apagaria a pri
 });
 
 teste('viagens: placa em pedidos escreve a placa e a caixa "status", e nada se a linha mudou', () => {
-  const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
+  const aba = cronograma(), amb = comEditor({ abas: [aba] });
   const g = j(amb.ctx.lancViagens('2026-11')).dias[0].semCarro[0];
   const linhas = g.linhas.map((l) => ({ linha: l.linha, pedido: l.pedido, peso: l.peso, local: l.local, placa: '' }));
   const envio = { data: '2026-11-03', placa: 'xxo-9999', linhas };
@@ -1433,7 +1435,7 @@ teste('viagens: enviar para a separação grava só número, data e quem mandou 
   const dia = new Date(); dia.setDate(dia.getDate() + 1);
   const iso = formatarData(dia, 'yyyy-MM-dd'), d = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate());
   const aba = abaDeViagens([[d, 8100001, 100, '', 'POSSE-GO'], [d, '', 0, '', 'POSSE-GO'], [d, 8100002, 5, 'XXO-9999', 'UNAI-MG'], [d, 8100001, 20, '', 'UNAI-MG']]);
-  const amb = criarAmbiente({ abas: [aba], pedidosBot: [] });
+  const amb = comEditor({ abas: [aba], pedidosBot: [] });
   const x = j(amb.ctx.lancViagens(iso.slice(0, 7))).dias[0];
   const linhas = x.semCarro.concat(x.viagens).reduce((l, g) => l.concat(g.linhas), []).map((l) => ({ linha: l.linha, pedido: l.pedido, peso: l.peso, local: l.local }));
   const envio = { idEnvio: 'lf-teste-000001', data: iso, linhas };
@@ -1448,14 +1450,14 @@ teste('viagens: enviar para a separação grava só número, data e quem mandou 
   assert.strictEqual(sh.getLastRow(), 3);
   assert.match(j(amb.ctx.lancViagensSeparacao({ idEnvio: 'lf-teste-000002', data: iso, linhas: [Object.assign({}, linhas[0], { local: 'OUTRO' })] })).problemas[0], /A planilha mudou/);
   assert.match(j(amb.ctx.lancViagensSeparacao({ idEnvio: 'lf-teste-000003', data: formatarData(new Date(Date.now() - 86400000), 'yyyy-MM-dd'), linhas })).problemas[0], /já passou/);
-  const sem = criarAmbiente({ abas: [abaDeViagens([[d, 8100001, 100, '', 'POSSE-GO']])] });
+  const sem = comEditor({ abas: [abaDeViagens([[d, 8100001, 100, '', 'POSSE-GO']])] });
   assert.throws(() => sem.ctx.lancViagensSeparacao({ idEnvio: 'lf-teste-000004', data: iso, linhas: [{ linha: 17, pedido: '8100001', peso: 100, local: 'POSSE-GO' }] }), /PEDIDOS_PLANILHA_ID/);
 });
 
 teste('viagens: a situação da separação junta o que foi enviado com o que o bot devolveu', () => {
   const dia = new Date(); dia.setDate(dia.getDate() + 1);
   const iso = formatarData(dia, 'yyyy-MM-dd'), d = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate());
-  const amb = criarAmbiente({ abas: [abaDeViagens([[d, 8100001, 100, '', 'POSSE-GO'], [d, 8100002, 5, '', 'POSSE-GO']])], pedidosBot: [] });
+  const amb = comEditor({ abas: [abaDeViagens([[d, 8100001, 100, '', 'POSSE-GO'], [d, 8100002, 5, '', 'POSSE-GO']])], pedidosBot: [] });
   assert.deepStrictEqual(j(amb.ctx.lancViagensSeparacaoSituacao(iso)).pedidos, {});
   const x = j(amb.ctx.lancViagens(iso.slice(0, 7))).dias[0];
   const linhas = x.semCarro.reduce((l, g) => l.concat(g.linhas), []).map((l) => ({ linha: l.linha, pedido: l.pedido, peso: l.peso, local: l.local }));
@@ -1467,7 +1469,7 @@ teste('viagens: a situação da separação junta o que foi enviado com o que o 
   aba.getRange(1, 1, 3, 4).setValues([['Pedido', 'Data da entrega', 'Situação', 'Atualizado em'], ['8100001', iso, 'liberado', '04/12/2026 10:05'], ['8100002', '2020-01-01', 'na tela', '']]);
   r = j(amb.ctx.lancViagensSeparacaoSituacao(iso)).pedidos;
   assert.deepStrictEqual([r['8100001'].situacao, r['8100001'].em, r['8100002'].situacao], ['liberado', '04/12/2026 10:05', 'enviado']);
-  const sem = criarAmbiente({ abas: [abaDeViagens([])] });
+  const sem = comEditor({ abas: [abaDeViagens([])] });
   assert.strictEqual(j(sem.ctx.lancViagensSeparacaoSituacao(iso)).desligado, true);
 });
 
@@ -1542,6 +1544,24 @@ teste('separação no armazém: colunas pelo nome; sem a aba ou sem a planilha n
   const e = j(ruim.ctx.lancSeparacaoStatus(hoje));
   assert.strictEqual(e.estado, 'erro');
   assert.match(e.motivo, /Data da entrega/);
+});
+
+teste('viagens: editar grava só o que mudou, e só a conta da Logística grava', () => {
+  const aba = abaDeViagens([[new Date(2026, 10, 9), 6000001, 500, '', 'POSSE-GO', 'TUBO'], [new Date(2026, 10, 9), 6000002, 700, '', 'UNAI-MG']]);
+  const amb = criarAmbiente({ abas: [aba], usuario: 'comercial@soreparos.com.br' });
+  const tentar = (f) => { try { return j(f()); } catch (e) { return { ok: false, problemas: [e.message] }; } };
+  assert.match(JSON.stringify(tentar(() => amb.ctx.lancViagensFormulario(17))), /só consulta/);
+  assert.match(JSON.stringify(tentar(() => amb.ctx.lancViagensAdicionar({ data: '2026-11-10', pedido: '6000003', peso: 1, local: 'X' }))), /só consulta/);
+  amb.entrar('transportesr@soreparos.com.br');
+  const antes = j(amb.ctx.lancViagensFormulario(17)).registro;
+  assert.deepStrictEqual([antes.pedido, antes.peso, antes.obs, antes.data], ['6000001', 500, 'TUBO', '2026-11-09']);
+  assert.match(j(amb.ctx.lancViagensEditar({ linha: 17, antes, novo: Object.assign({}, antes, { pedido: '6000002' }) })).problemas[0], /já está nesse dia/);
+  assert.strictEqual(aba.escritas, 0);
+  const envio = { linha: 17, antes, novo: Object.assign({}, antes, { peso: 650, obs: '', retorno: true }) };
+  assert.strictEqual(j(amb.ctx.lancViagensEditar(envio)).ok, true);
+  assert.deepStrictEqual([...aba.colunasEscritas].sort((a, b) => a - b), [3, 6, 7]);
+  assert.strictEqual(j(amb.ctx.lancViagensEditar(envio)).repetido, true);
+  assert.match(j(amb.ctx.lancViagensEditar({ linha: 17, antes, novo: Object.assign({}, antes, { peso: 800 }) })).problemas[0], /A planilha mudou/);
 });
 
 teste('viagens: consulta por pedido traz todas as linhas, e o período não escreve na aba', () => {

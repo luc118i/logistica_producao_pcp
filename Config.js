@@ -3,7 +3,7 @@
  * Cada pedido lançado vira uma linha na aba ENTREGA & TONELADA 2; o que não cabe nela fica nas abas APP_*.
  */
 var CONFIG = {
-  VERSAO: '2026-12-14 p109 (teste)',
+  VERSAO: '2026-12-14 p110 (teste)',
   NOME_APP: '[SR] Produção P.C.P',
 
   /**
@@ -65,9 +65,9 @@ var CONFIG = {
    */
   /**
    * NA_TELA: mostra a seção Viagens. EDICAO: false deixa só a consulta (pedido, programação e mensagem); true traz o
-   * calendário de 04/12/2026, que grava na aba e ainda não separa quem pode editar.
+   * calendário de 04/12/2026. EDITORES: só estas contas gravam na aba; as outras consultam.
    */
-  VIAGENS: { NA_TELA: true, EDICAO: false, ABA: 'Cronograma de viagens 2', LINHAS_DO_CABECALHO: 40, PRIMEIRO_ANO: 2015, PESO_MAXIMO_LINHA: 20000, CAPACIDADE_MAXIMA: 15000 },
+  VIAGENS: { NA_TELA: true, EDICAO: false, EDITORES: ['transportesr@soreparos.com.br'], ABA: 'Cronograma de viagens 2', LINHAS_DO_CABECALHO: 40, PRIMEIRO_ANO: 2015, PESO_MAXIMO_LINHA: 20000, CAPACIDADE_MAXIMA: 15000 },
 
   /** Abas lidas (nunca escritas) na planilha do controle de terceirizados: propriedade de script CONTROLE_PLANILHA_ID. */
   CONTROLE: { ABA_PAGAMENTOS: 'APP_PAGAMENTOS', ABA_TERCEIROS: 'APP_TERCEIROS' },

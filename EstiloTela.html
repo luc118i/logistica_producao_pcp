@@ -392,6 +392,10 @@
   .mensagem-viagens textarea { min-height: 220px; }
   .pedidos-carro { list-style: none; padding: 0; margin: var(--e-2) 0 0; }
   .pedidos-carro li { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--borda); }
+  .pedidos-carro li { align-items: center; gap: var(--e-3); }
+  .pedidos-carro li span:first-child { flex: 1; }
+  .marcar-retorno { display: flex; gap: var(--e-2); align-items: center; margin-top: var(--e-3); min-height: var(--controle); }
+  .marcar-retorno input { width: 20px; height: 20px; }
   .somar-peso { display: none; }
   @media (pointer: coarse), (max-width: 599px) { .lf .btn.somar-peso:not([hidden]) { display: inline-flex; min-width: 44px; justify-content: center; font-size: var(--fs-lg); } }
   .lf .btn.perigo, .lf-rod .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }
