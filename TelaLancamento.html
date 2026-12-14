@@ -1,0 +1,565 @@
+<script>
+  function passo1(m) {
+    if (rascunhoPendente) { m.appendChild(cartaoRascunho()); return; }
+    if (estado.mensagem) m.appendChild(h('div', { 'class': 'nota ok', role: 'status', texto: estado.mensagem }));
+    if (!estado.edicao) {
+      var abas = [['novo', 'Lançar novo'], ['lancados', 'Editar lançado'], ['programacao', 'Programação']].concat(SESSAO.viagens ? [['viagens', 'Viagens']] : [], SESSAO.relatorio ? [['relatorio', 'Relatório']] : []);
+      m.appendChild(h('nav', { 'aria-label': 'Seções' }, h('div', { 'class': 'abas ' + (abas.length === 5 ? 'cinco' : abas.length === 4 ? 'quatro' : '') }, abas.map(function (x) {
+        var b = botao(x[1], function () { estado.aba = x[0]; estado.cadastro = null; estado.mensagem = ''; desenhar(); if (x[0] === 'novo') carregarChegada(); if (x[0] === 'lancados') carregarDoDia(); if (x[0] === 'relatorio') carregarRelatorio(relatorio.mes); if (x[0] === 'programacao') { prog.form = null; prog.escolhendoCarro = false; carregarProgramacao(); } if (x[0] === 'viagens') { viagens.tela = 'calendario'; viagens.aviso = null; carregarViagens(viagens.mes); } }, 'leve');
+        b.setAttribute('aria-pressed', estado.aba === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'aba:' + x[0]);
+        return b;
+      }))));
+      if (estado.aba === 'relatorio' && SESSAO.relatorio) { desenharRelatorio(m); return; }
+      if (estado.aba === 'programacao') { desenharProgramacao(m); return; }
+      if (estado.aba === 'viagens') { desenharViagens(m); return; }
+      if (estado.aba === 'lancados') {
+        m.appendChild(h('h1', { texto: 'Qual manifesto você vai editar?', tabindex: '-1', id: 'titulo' }));
+        m.appendChild(h('p', { 'class': 'ajuda', texto: 'Aparecem os manifestos da data do topo, lançados por esta tela. Edite os pedidos ou o motorista, ou exclua o manifesto.' }));
+        listaDeLancados(m);
+        return;
+      }
+      juntar(m, cabecalho('Fila de chegada', 'Marque cada motorista quando ele chegar. Depois toque em Roteirizar: o lançamento segue em 4 etapas.'));
+      // no celular a ordem é esta; em tela larga a lateral vai para a direita
+      var resto = h('div', { 'class': 'resto' }, [h('div', { 'class': 'secao' }, [h('h2', { id: 'tituloMarcar', tabindex: '-1', texto: 'Marcar chegada' })])]);
+      m.appendChild(h('div', { 'class': 'colunas' }, [
+        h('div', { id: 'secaoFila' }),
+        h('aside', { 'class': 'lado', 'aria-label': 'Quem falta, roteirizados e sem terceiro definido' }, [h('div', { id: 'faltam' }), h('div', { id: 'roteirizados' }), h('div', { id: 'provisorio' })]),
+        resto
+      ]));
+      refazerChegada();
+      m = resto;
+    } else {
+      juntar(m, cabecalho('Trocar o motorista', 'Manifesto ' + estado.manifesto.numero + '. Toque no motorista que ficará com ele.'));
+    }
+    listaDeMotoristas(m);
+    if (estado.edicao) m.appendChild(botao('Sair sem salvar', sairDaEdicao, 'leve'));
+    if (!estado.cadastro) {
+      m.appendChild(botao('+ Adicionar motorista', function () {
+        estado.cadastro = { nome: '', placa: '', tipoVeiculo: '' }; estado.tentou = false; desenhar(); $('formMotorista').querySelector('input').focus();
+      }, 'primario'));
+      return;
+    }
+    var n = estado.cadastro;
+    m.appendChild(h('form', { 'class': 'caixa', id: 'formMotorista', novalidate: '', onsubmit: function (ev) {
+      ev.preventDefault();
+      if (R.validarMotorista(n, dados.motoristas).length) { mostrarPendencia(); return; }
+      var enviar = $('salvarMotorista'), recusa = $('recusaMotorista');
+      enviar.disabled = true; enviar.textContent = 'Salvando…'; recusa.hidden = true;
+      var falhou = function (texto) { enviar.disabled = false; enviar.textContent = 'Salvar e continuar'; recusa.hidden = false; recusa.textContent = 'Não salvo. ' + frase(texto); };
+      servidor('lancAdicionarMotorista', [{ nome: n.nome, placa: n.placa, tipoVeiculo: n.tipoVeiculo }]).then(function (r) {
+        if (estado.cadastro !== n) return;   // a pessoa saiu do formulário enquanto salvava
+        if (!r.ok) { falhou(r.problemas.join(' ')); return; }
+        dados.motoristas = r.motoristas; guardar('dados', dados);
+        if (estado.edicao || semFila()) { escolherMotorista(r.motorista); return; }
+        estado.cadastro = null; estado.buscaMotorista = ''; desenhar();
+        mudarFila('lancFilaMarcar', r.motorista);
+      }).catch(function (e) { falhou(e.message); });
+    } }, [
+      h('h2', { texto: 'Novo motorista' }),
+      h('div', { 'class': 'campos' }, [
+        campo('Nome', entrada(n, 'nome', { maxlength: 80 }), 'nome', true),
+        campo('Placa', entrada(n, 'placa', { maxlength: 9, placeholder: 'ABC-1D23', mascara: mascaraPlaca }), 'placa', true),
+        campo('Tipo de veículo', escolha(n, 'tipoVeiculo', pares(R.TIPOS_VEICULO), 'Escolha…'), 'tipoVeiculo', true)
+      ]),
+      h('div', { 'class': 'acoes mt-3' }, [
+        h('button', { type: 'submit', 'class': 'btn primario', id: 'salvarMotorista', texto: 'Salvar e continuar' }),
+        botao('Cancelar', function () { estado.cadastro = null; desenhar(); }, 'leve')
+      ]),
+      h('div', { 'class': 'nota erro', id: 'recusaMotorista', role: 'alert', hidden: '' })
+    ]));
+  }
+
+  // 2. Forma de cobrança
+  function passo2(m) {
+    juntar(m, cabecalho('Como a entrega será cobrada?', 'A tabela já vem preenchida. Só altere se a cobrança for diferente.'));
+    m.appendChild(h('p', { 'class': 'meta', texto: dadosMotorista() }));
+    var jaGerado2 = avisoJaGerado(); if (jaGerado2) m.appendChild(jaGerado2);
+    var opcoes = FORMAS.map(function (f) {
+      var radio = h('input', { type: 'radio', name: 'forma', value: f[0] });
+      radio.checked = estado.forma === f[0];
+      radio.addEventListener('change', function () {
+        estado.forma = f[0];
+        // numa edição, o que já veio ajustado do manifesto salvo não é apagado pela troca da forma
+        estado.itens.forEach(function (i) { if (!(i.original && (i.tipoManual || i.custoManual !== null))) { i.tipoManual = null; i.custoManual = null; } });
+        atualizar();
+      });
+      return h('label', {}, [radio, h('span', {}, [h('b', { texto: f[1] }), h('div', { 'class': 'meta', texto: f[2] })])]);
+    });
+    m.appendChild(h('section', { 'class': 'caixa' }, [
+      h('fieldset', { 'class': 'formas' }, [h('legend', { 'class': 'sr-only', texto: 'Forma de cobrança' })].concat(opcoes)),
+      h('p', { 'class': 'meta', id: 'formaTravada' }),
+      h('div', { 'class': 'nota erro', id: 'formaBarrada', role: 'alert', hidden: '' })
+    ]));
+    tiposComTarifa().forEach(function (t) {
+      var rotulo = t === 'TONELADA' ? 'Valor por tonelada' : ehMotoboy() ? 'Valor por entrega de motoboy' : 'Valor por entrega';
+      m.appendChild(h('section', { 'class': 'caixa', 'data-tarifa': t }, [
+        h('div', { 'class': 'campos' }, [campo(rotulo, entrada(estado.tarifas, t, { inputmode: 'decimal', placeholder: '0,00', 'data-numero': '', mascara: mascaraValor }), 'custo', true, '', { antes: 'R$' })]),
+        h('div', { 'class': 'nota erro', 'data-parte': 'bloqueio', role: 'alert', hidden: '' }),
+        blocoJustificativa(estado.justificativas[t], 'Observação: por que este valor?')
+      ]));
+    });
+  }
+  function atualizarPasso2() {
+    var travado = false;
+    document.querySelectorAll('input[name="forma"]').forEach(function (r) {
+      r.disabled = r.value !== 'PESO' && !R.podeEscolherTipo(r.value, 'TONELADA', conta());
+      if (r.disabled) travado = true;
+    });
+    $('formaTravada').hidden = !travado;
+    comIcone($('formaTravada'), 'cadeado', 'Só a conta ' + R.REGRAS.contaAcimaDoMaximo + ' pode lançar Noturna e Interestadual.');
+    var barrado = estado.forma !== 'PESO' && problemasDaForma()[0];
+    $('formaBarrada').hidden = !barrado;
+    comIcone($('formaBarrada'), 'cadeado', barrado ? barrado.texto + ' Volte para a forma padrão.' : '');
+    document.querySelectorAll('[data-tarifa]').forEach(function (el) {
+      el.hidden = estado.forma !== 'PESO';
+      var a = avaliarTarifa(el.getAttribute('data-tarifa'));
+      atualizarJustificativa(el, a, a.pedeObs);
+      marcarCampos(el, a.problemas);
+    });
+  }
+
+  // 3. Manifesto e pedidos digitados
+  function jaNoManifesto(pedido) { return estado.itens.some(function (i) { return Number(i.pedido) === Number(pedido); }); }
+  function adicionarPedido() {
+    var v = R.validarNovoPedido(estado.novo);
+    if (v.problemas.length) {
+      var caixa = $('novoPedido');
+      caixa.querySelectorAll('[data-campo]').forEach(function (el) { el.dataset.visitado = '1'; });
+      marcarCampos(caixa, v.problemas);
+      var ruim = caixa.querySelector('[aria-invalid="true"]');
+      if (ruim) ruim.focus();
+      return;
+    }
+    if (jaNoManifesto(v.pedido)) {   // o mesmo pedido não entra duas vezes no mesmo manifesto
+      var campoDoPedido = $('novoPedido').querySelector('[data-campo="novoPedido"]');
+      campoDoPedido.dataset.visitado = '1';
+      marcarCampos($('novoPedido'), [{ campo: 'novoPedido', texto: 'Pedido já adicionado neste manifesto.' }]);
+      campoDoPedido.focus(); campoDoPedido.select();
+      return;
+    }
+    var item = { pedido: v.pedido, peso: v.peso, junto: junto(estado.novo.junto), tipoManual: null, custoManual: null, obs: '', categoria: '', solicitante: '', repeticaoCategoria: '', repeticaoTexto: '', retirarErro: '' };
+    estado.itens.push(item);
+    if (item.junto) voltarAoTipoDaTabela(item);   // o peso somado é que decide Entrega ou Tonelada
+    estado.novo = { pedido: '', peso: '' };
+    estado.tentou = false;
+    freteSegueSoma();
+    consultarPedidos([v.pedido], true);
+    desenhar();
+    $('novoPedido').querySelector('input').focus();
+  }
+
+  /** O pedido escolhido para somar o peso; vazio se ele saiu do manifesto. */
+  function junto(pedido) { return !ehFrota() && pedido && jaNoManifesto(pedido) ? String(pedido) : ''; }
+  /** "Vai somar 1.690,4 kg + 300 kg = 1.990,4 kg", antes de o pedido ser adicionado. */
+  function textoDaSoma() {
+    var alvo = junto(estado.novo.junto), peso = R.lerNumero(estado.novo.peso);
+    if (!alvo || !(peso > 0)) return '';
+    var itens = estado.itens.map(function (i) { return { pedido: i.pedido, peso: i.peso, junto: i.junto }; }).concat({ pedido: 0, peso: peso, junto: alvo });
+    var total = R.entregasDosItens(itens, juntosDoBot())[itens.length - 1].peso;
+    return 'Peso somado da entrega: ' + kg(total) + ' · cobrança ' + (R.sugerirTipo(total, ehMotoboy()) === 'TONELADA' ? 'por tonelada' : 'por entrega') + '.';
+  }
+
+  /** Ao sair do campo, um peso válido ganha o ponto de milhar (2500 → 2.500). O que não foi entendido fica como está. */
+  function campoPeso() {
+    var el = entrada(estado.novo, 'peso', { inputmode: 'decimal', maxlength: 10, placeholder: '0', 'data-numero': '', mascara: mascaraValor });
+    // ao adicionar com Enter, o campo sai da tela com o foco nele e ainda dispara 'blur': escreve só no pedido que era dele
+    var doCampo = estado.novo;
+    el.addEventListener('blur', function () {
+      var n = R.lerNumero(el.value);
+      if (n > 0) { el.value = n.toLocaleString('pt-BR'); doCampo.peso = el.value; }
+    });
+    return el;
+  }
+
+  /**
+   * Juntar ou separar pedidos muda o peso da entrega, e é o peso somado que decide Entrega ou Tonelada. O tipo e o valor
+   * que vieram de antes (um pedido leve que tinha ficado na tonelada, por exemplo) deixam de valer: a entrega volta a
+   * seguir a tabela. Noturna e interestadual, que são escolha deliberada, ficam como estão.
+   */
+  function voltarAoTipoDaTabela(i) {
+    var entregas = entregasAtuais(), n = estado.itens.indexOf(i);
+    if (n < 0) return;
+    var grupo = entregas[n].pedidos;
+    estado.itens.forEach(function (o) {
+      if (grupo.indexOf(o.pedido) < 0 && o !== i) return;
+      if (o.tipoManual === 'TONELADA' || o.tipoManual === 'ENTREGA') { o.tipoManual = null; o.custoManual = null; }
+    });
+  }
+
+  function cartaoPedido(i, n, a) {
+    var custoCaixa = { custo: a.item.custoTexto };
+    var custo = entrada(custoCaixa, 'custo', { inputmode: 'decimal', placeholder: '0,00', 'data-numero': '', mascara: mascaraValor }, function () { i.custoManual = custoCaixa.custo; });
+    var tipoCaixa = { tipo: a.item.tipo };
+    var tipo = escolha(tipoCaixa, 'tipo', R.TIPOS.map(function (t) { return [t, NOMES[t]]; }), '', function () {
+      i.tipoManual = tipoCaixa.tipo; i.custoManual = null; custo.value = efetivo(i, a.entrega && a.entrega.peso).custoTexto;
+    });
+    return h('section', { 'class': 'caixa', 'data-item': n, 'aria-label': 'Pedido ' + milhar(i.pedido) }, [
+      h('div', { 'class': 'topo' }, [h('h2', { texto: 'Pedido ' + milhar(i.pedido) }), h('span', { 'class': 'meta', texto: kg(i.peso) }),
+        botao('Remover', function () {
+          estado.itens.splice(n, 1);
+          estado.itens.forEach(function (o) { if (Number(o.junto) === Number(i.pedido)) o.junto = ''; });   // quem ia junto com ele volta a ser entrega separada
+          freteSegueSoma(); desenhar();
+        })]),
+      h('div', { 'class': 'nota aviso', 'data-parte': 'repetido', hidden: '' }, [
+        h('strong', {}, [icone('cadeado'), 'Pedido já enviado: informe o motivo para liberar']),
+        h('ul', { 'class': 'envios', 'data-parte': 'envios' }),
+        h('p', { 'class': 'instrucao', texto: 'Informe o motivo abaixo ou toque em Remover.' }),
+        h('div', { 'class': 'campos' }, [
+          campo('Motivo do novo envio', escolha(i, 'repeticaoCategoria', pares(CATEGORIAS_REP), 'Escolha…'), 'repeticaoCategoria', true),
+          campo('Explique em uma frase', entrada(i, 'repeticaoTexto', { maxlength: 300 }), 'repeticaoTexto', true)
+        ]),
+        h('div', { 'data-parte': 'retirada', hidden: '' }, [
+          h('p', { 'class': 'instrucao', 'data-parte': 'efeito', role: 'status' }),
+          h('div', { 'class': 'campos' }, [campo('O que aconteceu no manifesto antigo?', escolha(i, 'retirarErro', R.GRUPOS_DO_QUE_ACONTECEU, 'Escolha…'), 'retirarErro', true)])
+        ])
+      ]),
+      h('div', { 'class': 'nota', 'data-parte': 'entrega', role: 'status', hidden: '' }),
+      estado.itens.length > 1 && !ehFrota() ? h('div', { 'class': 'campos', 'data-parte': 'juntar' }, [
+        campo('Mesma entrega que', escolha(i, 'junto', estado.itens.filter(function (o) { return o !== i; }).map(function (o) { return [String(o.pedido), 'Pedido ' + milhar(o.pedido)]; }), 'Entrega separada', function () { voltarAoTipoDaTabela(i); }), 'junto', false)
+      ]) : null,
+      h('div', { 'class': 'campos', 'data-parte': 'cobranca', hidden: ehFrota() ? '' : null }, [
+        campo('Tipo de cobrança', tipo, 'tipo', true),
+        campo('Valor', custo, 'custo', true, '', { antes: 'R$' }),
+        h('div', { 'class': 'campo' }, [h('span', { 'class': 'rotulo-campo', texto: 'Total do pedido' }), h('span', { 'class': 'calculado num', 'data-parte': 'valor' }), h('span', { 'class': 'meta', 'data-parte': 'conta' })])
+      ]),
+      h('p', { 'class': 'meta', 'data-parte': 'consulta', hidden: '' }),
+      h('p', { 'data-parte': 'naLista', hidden: '' }),
+      h('p', { 'class': 'meta', 'data-parte': 'tipoTravado', hidden: '' }),
+      h('div', { 'class': 'nota', 'data-parte': 'troca', role: 'status', hidden: '' }),
+      h('p', { 'class': 'meta', 'data-parte': 'liberada', hidden: '' }, [icone('certo'), 'Valor já liberado por ' + R.REGRAS.contaAcimaDoMaximo + '. Se o tipo, o valor ou a observação mudar, precisa de nova liberação.']),
+      h('p', { 'class': 'meta', 'data-parte': 'herdada', hidden: '', texto: 'A observação deste valor foi informada na etapa Cobrança.' }),
+      h('div', { 'class': 'nota erro', 'data-parte': 'bloqueio', role: 'alert', hidden: '' }),
+      blocoJustificativa(i, 'Observação: por que esta cobrança?')
+    ]);
+  }
+
+  /** A lista vem da coluna Responsável; o nome já escolhido continua aparecendo mesmo antes de ela chegar. */
+  function responsaveisDaLista() {
+    var l = (dados.responsaveis || []).slice();
+    if (estado.responsavel && l.indexOf(estado.responsavel) < 0) l.push(estado.responsavel);
+    return l;
+  }
+
+  function passo3(m, c) {
+    var ed = estado.edicao;
+    juntar(m, cabecalho(ed ? 'Editar manifesto ' + milhar(ed.registro.numero) : ehFrota() ? 'Adicione a entrega da frota' : 'Adicione o manifesto',
+      ed ? 'Retire o pedido que saiu e adicione o que entrou. O frete é recalculado sozinho.' : ehFrota() ? 'Informe o número do manifesto e digite cada pedido com o peso. Entrega da frota não tem frete. A data é a do topo da tela.' : 'Informe o número. Depois digite cada pedido com o peso. A data é a do topo da tela.'));
+    m.appendChild(h('div', { 'class': 'linha-motorista' }, [h('p', { 'class': 'meta', texto: dadosMotorista() }),
+      ed ? h('div', { 'class': 'acoes mb-3' }, [botao('Trocar motorista', function () { ir(1); }), botao('Sair sem salvar', sairDaEdicao)]) : null]));
+    if (!ed) { var jaGerado3 = avisoJaGerado(); if (jaGerado3) m.appendChild(jaGerado3); }
+    m.appendChild(h('section', { 'class': 'caixa', id: 'caixaManifesto' }, [h('div', { 'class': 'campos' }, [
+      campo('Número do manifesto', entrada(estado.manifesto, 'numero', { inputmode: 'numeric', maxlength: 14, placeholder: '000.000', 'data-numero': '', mascara: mascaraInteiro, readonly: ed ? '' : null }, function () { conferirNumero(estado.manifesto.numero); }), 'manifesto', true, '', ed ? null : { guia: guiaDigitos(R.DIGITOS.manifesto) }),
+      ed ? campo('Data da entrega', entrada(estado.manifesto, 'data', { type: 'date', max: R.dataLimite(hojeISO()) }), 'data', true) : null,
+      campo('Responsável', escolha(estado, 'responsavel', pares(responsaveisDaLista()), 'Escolha…', function () { guardar('responsavel', estado.responsavel); }), 'responsavel', true)
+    ])]));
+    var blocoPeso = campo('Peso', campoPeso(), 'novoPeso', false, '', { depois: 'kg', guia: guiaPeso });
+    var liberar = botao('Editar peso', function () {
+      estado.novo.pesoLiberado = true;
+      var el = $('novoPedido').querySelector('[data-campo="novoPeso"]');
+      travarPeso(soDigitos(estado.novo.pedido)); el.focus(); el.select();
+    }, 'leve pequeno editar-peso');
+    liberar.id = 'editarPeso';
+    var comUnidade = blocoPeso.querySelector('.com-unidade'), linhaPeso = h('div', { 'class': 'linha-peso' });
+    blocoPeso.insertBefore(linhaPeso, comUnidade); linhaPeso.appendChild(comUnidade); linhaPeso.appendChild(liberar);
+    var linha = h('div', { 'class': 'novo-pedido' }, [
+      campo('Número do pedido', entrada(estado.novo, 'pedido', { inputmode: 'numeric', maxlength: 14, placeholder: '0.000.000', 'data-numero': '', mascara: mascaraInteiro }), 'novoPedido', false, '', { guia: guiaDigitos(R.DIGITOS.pedido) }),
+      blocoPeso,
+      botao('Adicionar pedido', adicionarPedido, 'leve')
+    ]);
+    estado.novo.junto = junto(estado.novo.junto);
+    var vinculo = !estado.itens.length || ehFrota() ? null : h('div', { 'class': 'campos' }, [
+      campo('Somar o peso com (opcional)', escolha(estado.novo, 'junto', estado.itens.map(function (i) { return [String(i.pedido), 'Pedido ' + milhar(i.pedido) + ' · ' + kg(i.peso)]; }), 'Entrega separada'), 'novoJunto', false)
+    ]);
+    linha.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); adicionarPedido(); } });
+    m.appendChild(h('section', { 'class': 'caixa', id: 'novoPedido' }, [
+      h('h2', { texto: 'Adicionar pedido' }),
+      h('p', { 'class': 'meta', texto: ehFrota() ? 'Frota da casa: só o número do pedido e o peso. Não há valor de frete.' : ehMotoboy() ? 'Pedidos de motoboy são cobrados como Entrega (regra provisória).' : 'A partir de 1.000 kg a cobrança é por tonelada.' }),
+      linha,
+      vinculo,
+      h('p', { 'class': 'meta', id: 'somaDoNovo', role: 'status', hidden: '' }),
+      h('div', { id: 'listaDoPedido', role: 'status', hidden: '' })
+    ]));
+    m.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'Pedidos (' + estado.itens.length + ')' }));
+    if (!estado.itens.length) m.appendChild(h('p', { 'class': 'meta', texto: 'Nenhum pedido adicionado ainda.' }));
+    estado.itens.forEach(function (i, n) { m.appendChild(cartaoPedido(i, n, c.avaliados[n])); });
+    if (ed && c.mudancas && c.mudancas.saiu.length) {
+      m.appendChild(h('section', { 'class': 'caixa', id: 'sairam' }, [h('h2', { texto: 'Saíram deste manifesto' })].concat(c.mudancas.saiu.map(function (s) {
+        return h('div', { 'class': 'topo mt-2' }, [h('span', { texto: descreverPedido(s) }), botao('Devolver', function () {
+          estado.itens.push(itemParaEdicao(s, ed.registro.motorista.tipoVeiculo === 'MOTO')); freteSegueSoma(); desenhar();
+        })]);
+      }))));
+    }
+    if (ed) { var conv = blocoConversao(); if (conv) m.appendChild(conv); m.appendChild(blocoCancelamento()); }
+    else {
+      m.appendChild(h('section', { 'class': 'caixa', id: 'caixaProgramacao' }, [
+        h('h2', { texto: 'Programação' }),
+        camposDaProgramacao(estado.programacao, prazosDoLancamento)
+      ]));
+    }
+  }
+
+  /** O texto sob o campo Peso acompanha também o valor que o bot preenche (sem ninguém digitar). */
+  function orientarPeso(caixa, valor) {
+    var el = caixa.querySelector('[data-guia="novoPeso"]'), g = guiaPeso(valor);
+    if (el) { el.textContent = g.texto; el.className = 'guia' + (g.tom ? ' ' + g.tom : ''); }
+  }
+  /** O bot já leu o peso do pedido: preenche o campo Peso, se estiver vazio. Troca de pedido sem ter mexido no peso: limpa o que foi preenchido. */
+  function preencherPesoDoBot(digitado) {
+    var novo = estado.novo, caixa = $('novoPedido'), el = caixa && caixa.querySelector('[data-campo="novoPeso"]');
+    if (!el) return;
+    if (novo.autoDe && novo.autoDe !== digitado) {
+      if (novo.peso === novo.autoPeso) { novo.peso = ''; el.value = ''; orientarPeso(caixa, ''); }
+      novo.autoDe = ''; novo.autoPeso = ''; novo.pesoLiberado = false;
+    }
+    // travado, o campo vale o peso do bot; liberado à mão, o que a pessoa digitou não é trocado
+    if (digitado.length !== R.DIGITOS.pedido || (novo.peso && novo.pesoLiberado) || novo.autoDe === digitado) return;
+    var x = naLista[Number(digitado)], peso = x && x.r && x.r.ok && x.r.encontrado ? x.r.peso : 0;
+    if (!(peso > 0)) return;
+    novo.peso = el.value = peso.toLocaleString('pt-BR');
+    orientarPeso(caixa, el.value);
+    novo.autoDe = digitado; novo.autoPeso = novo.peso;
+    el.dataset.visitado = ''; marcarCampos(caixa, []);
+  }
+
+  /**
+   * O peso vem do bot e fica travado; "Editar peso" libera quando o pedido pesa diferente. Se o bot respondeu e não tem o
+   * peso (ou não respondeu), o campo abre sozinho: não há o que proteger.
+   */
+  function travarPeso(digitado) {
+    var caixa = $('novoPedido'), el = caixa && caixa.querySelector('[data-campo="novoPeso"]'), b = $('editarPeso');
+    if (!el || !b) return;
+    var x = digitado.length === R.DIGITOS.pedido ? naLista[Number(digitado)] : null;
+    var semPeso = !!x && x.status !== 'carregando' && !(x.r && x.r.ok && x.r.encontrado && x.r.peso > 0);
+    var travado = !estado.novo.pesoLiberado && !semPeso;
+    el.readOnly = travado;
+    el.classList.toggle('travado', travado);
+    b.hidden = !travado;
+  }
+
+  function atualizarPasso3(c) {
+    marcarCampos($('caixaManifesto'), c.manifesto.problemas);
+    // o pedido que está sendo digitado: assim que tem todos os dígitos, diz se está na lista do bot
+    var caixaLista = $('listaDoPedido'), digitado = soDigitos(estado.novo.pedido);
+    if (caixaLista) {
+      var repetido = digitado.length === R.DIGITOS.pedido && jaNoManifesto(digitado);
+      var dito = repetido ? { tom: 'erro', texto: 'Pedido ' + milhar(Number(digitado)) + ' já adicionado neste manifesto.' }
+        : digitado.length === R.DIGITOS.pedido && digitado.charAt(0) !== '0' ? textoNaLista(Number(digitado), true) : null;
+      caixaLista.hidden = !dito;
+      caixaLista.className = dito ? (dito.tom === 'meta' ? 'meta' : 'nota ' + dito.tom) : '';
+      caixaLista.textContent = dito ? dito.texto : '';
+      if (!repetido) preencherPesoDoBot(digitado);
+      travarPeso(repetido ? '' : digitado);
+    }
+    if ($('caixaProgramacao')) { atualizarEntregas($('caixaProgramacao'), estado.programacao, prazosDoLancamento); marcarCampos($('caixaProgramacao'), c.programacao); }
+    if ($('caixaCancelar')) marcarCampos($('caixaCancelar'), problemasDaExclusao(estado.edicao.registro, estado.edicao.cancelamento));
+    if ($('caixaConverter')) marcarCampos($('caixaConverter'), problemasDaConversao(estado.edicao.conversao));
+    var soma = $('somaDoNovo');
+    if (soma) { soma.textContent = textoDaSoma(); soma.hidden = !soma.textContent; }
+    // o que está digitado em "novo pedido" só é cobrado ao tocar em Adicionar ou em Continuar
+    if (estado.tentou) marcarCampos($('novoPedido'), c.errosManifesto.filter(function (p) { return p.campo === 'novoPedido'; }));
+    document.querySelectorAll('[data-item]').forEach(function (el) {
+      var a = c.avaliados[Number(el.getAttribute('data-item'))], i = a.item;
+      var parte = function (n) { return el.querySelector('[data-parte="' + n + '"]'); };
+      el.classList.toggle('com-erro', a.problemas.length > 0 && (estado.tentou || a.problemas.some(function (p) { return p.campo === 'conta'; })));
+      parte('valor').textContent = a.valor === null ? '—' : R.moeda(a.valor);
+      // mesmo cliente e endereço: uma entrega só, paga no primeiro pedido
+      var ent = a.entrega, emGrupo = !ehFrota() && ent && ent.pedidos.length > 1, outros = emGrupo ? ent.pedidos.filter(function (p) { return p !== i.pedido; }) : [];
+      var peloBot = emGrupo && juntosDoBot().some(function (l) { return l.indexOf(i.pedido) >= 0 && outros.some(function (p) { return l.indexOf(p) >= 0; }); });
+      parte('entrega').hidden = !emGrupo;
+      parte('entrega').textContent = !emGrupo ? '' : a.juntoCom
+        ? 'Mesma entrega do pedido ' + milhar(a.juntoCom) + (peloBot ? ' (mesmo cliente e endereço)' : '') + ': a entrega é paga no pedido ' + milhar(a.juntoCom) + '.' + (i.tipo === 'TONELADA' ? ' Por tonelada, este pedido soma o próprio peso: ' + kg(i.peso) + ' × ' + R.moeda(i.custo || 0) + ' = ' + (a.valor === null ? '—' : R.moeda(a.valor)) + '.' : ' Este pedido fica com R$ 0,00.')
+        : 'Uma entrega só com ' + (outros.length === 1 ? 'o pedido ' : 'os pedidos ') + outros.map(milhar).join(', ') + (peloBot ? ' (mesmo cliente e endereço)' : '') + ': ' + kg(ent.peso) + ' no total. O valor da entrega fica neste pedido.';
+      var cobranca = parte('cobranca');
+      if (cobranca && !ehFrota()) cobranca.hidden = !!a.juntoCom;
+      if (parte('juntar')) parte('juntar').hidden = peloBot;
+      parte('conta').textContent = i.tipo === 'TONELADA' && i.custo ? kg(i.peso) + ' × ' + R.moeda(i.custo) + ' por tonelada' : '';
+      var travado = false;
+      el.querySelectorAll('[data-campo="tipo"] option').forEach(function (o) {
+        if (ehFrota()) return;
+        o.disabled = !R.podeEscolherTipo(o.value, a.tipoSugerido, conta(), ehMotoboy());
+        if (o.disabled) travado = true;
+      });
+      parte('tipoTravado').hidden = !travado;
+      comIcone(parte('tipoTravado'), 'cadeado', 'Só a conta ' + R.REGRAS.contaAcimaDoMaximo + (ehMotoboy() ? ' pode trocar o tipo deste pedido.' : ' pode lançar Noturna e Interestadual.'));
+      var troca = a.trocaParaTonelada, aviso = parte('troca');
+      aviso.hidden = troca === null || !a.contaPermitida;
+      aviso.className = 'nota ' + (troca >= 0 ? 'ok' : 'aviso');
+      aviso.textContent = troca === null ? '' : R.textoTrocaParaTonelada(troca) + '.';
+      var dito = textoNaLista(i.pedido), linhaLista = parte('naLista');
+      linhaLista.hidden = false; linhaLista.className = dito.tom === 'meta' ? 'meta' : 'nota ' + dito.tom; linhaLista.textContent = dito.texto;
+      var consulta = historicoPorPedido[i.pedido];
+      parte('consulta').hidden = !consulta || consulta.status === 'ok';
+      parte('consulta').textContent = !consulta ? '' : consulta.status === 'carregando' ? 'Conferindo envios anteriores…' : 'Não consegui conferir envios anteriores. A conferência será feita ao salvar.';
+      parte('repetido').hidden = !a.repetido;
+      parte('retirada').hidden = !a.retirarDe;
+      parte('efeito').textContent = a.retirarDe ? efeitoDaRetirada(a.retirarDe, c) : '';
+      if (a.repetido) {
+        var envios = parte('envios');
+        envios.textContent = '';
+        a.anteriores.forEach(function (x) {
+          var oQue = x.cancelado ? 'Manifesto excluído' : x.saiu ? 'Saiu em uma edição'
+            : (x.nesteLancamento ? 'Já está neste mesmo lançamento' : 'Enviado') + (x.valor === null ? '' : ' · ' + R.moeda(x.valor));
+          envios.appendChild(h('li', {}, [
+            h('b', { 'class': 'num', texto: (x.nesteLancamento && !x.cancelado && !x.saiu ? '' : x.data + ' · ') + 'manifesto ' + milhar(x.manifesto) }),
+            h('span', { texto: oQue })
+          ]));
+        });
+      }
+      parte('liberada').hidden = !(a.liberadaAntes && a.contaDoItem === R.REGRAS.contaAcimaDoMaximo && a.pedeObs && conta() !== a.contaDoItem);
+      parte('herdada').hidden = !(i.herda && a.pedeObs);
+      atualizarJustificativa(el, a, a.pedeObs && !i.herda);
+      marcarCampos(el, a.problemas);
+    });
+  }
+
+  /** O que vai acontecer com o manifesto de onde o pedido sai. O servidor confere de novo ao salvar. */
+  function efeitoDaRetirada(numero, c) {
+    var pedidos = c.avaliados.filter(function (a) { return a.retirarDe === numero; }).map(function (a) { return a.item.pedido; });
+    var nome = 'manifesto ' + milhar(numero), reg = dados.lancamentos.filter(function (r) { return r.numero === numero; })[0];
+    var geral = 'Ao salvar, o pedido sai do ' + nome + ' e o frete dele é recalculado.';
+    if (!reg) return geral;
+    if (reg.bloqueio) return 'Não dá para tirar do ' + nome + '. ' + reg.bloqueio;
+    var r = R.retirarPedidos(reg, pedidos, { conta: CONTA, hoje: hojeISO(), historico: historicoAtual(), juntos: juntosDoBot(), motivo: '' });
+    return r ? 'Ao salvar, o pedido sai do ' + nome + ' (' + reg.motorista.nome + '): frete de ' + R.moeda(reg.frete) + ' para ' + R.moeda(r.frete) + '.'
+      : 'É o único pedido do ' + nome + ': exclua esse manifesto em Editar lançado.';
+  }
+
+  // 4. Resumo, com o frete da viagem
+  function alertasDaViagem(c) {
+    var v = c.viagem, lista = [];
+    if (v.acimaDoPiso) lista.push(h('div', { 'class': 'nota aviso' }, [h('strong', {}, [icone('alerta'), 'FRETE ACIMA DO PISO DO TIPO DE VEÍCULO']),
+      'Veículo: ' + estado.motorista.tipoVeiculo + ' · Piso: ' + R.moeda(v.piso) + ' · Frete: ' + R.moeda(c.frete) + ' · ' + R.moeda(c.frete - v.piso) + ' acima']));
+    if (v.pesoAcima) lista.push(h('div', { 'class': 'nota aviso' }, [h('strong', {}, [icone('alerta'), 'Peso acima da capacidade do veículo']),
+      kg(c.peso) + ', ' + kg(v.pesoAcima) + ' além. Confira.']));
+    if (lista.length) lista.push(h('p', { 'class': 'meta', texto: 'Ao salvar, este aviso é gravado na coluna Motivo, para a auditoria.' }));
+    return lista;
+  }
+
+  /**
+   * O adicional (ajuda de custo, diária…) é um valor somado à soma dos pedidos: frete = soma + adicional, com o motivo da
+   * diferença logo abaixo. Só a conta autorizada o vê; as outras leem por que não podem.
+   */
+  function blocoDoAdicional(c, obj, frete, guardarCampo) {
+    if (!podeAdicional()) {
+      return h('p', { 'class': 'meta mt-2', 'data-parte': 'adicional', texto: 'Frete adicional (acima de ' + R.moeda(R.REGRAS.tolerancia) + ' da soma dos pedidos) só pela conta ' + R.REGRAS.contaAcimaDoMaximo + '. Você entrou como ' + (conta() || 'conta não identificada') + '.' });
+    }
+    var atual = R.arred((estado.freteEditado ? R.lerNumero(estado.frete) || 0 : c.frete) - c.soma);
+    var aberto = atual > 0 || !!estado.adicionalAberto;
+    if (!aberto) {
+      var abrir = h('button', { type: 'button', 'class': 'btn leve pequeno mt-2', 'data-foco': 'adicionar-adicional', texto: '+ Adicionar frete adicional', onclick: function () {
+        estado.adicionalAberto = true; desenhar();
+        var el = document.querySelector('[data-campo="adicional"]'); if (el) el.focus();
+      } });
+      return h('div', { 'data-parte': 'adicional' }, [h('p', { 'class': 'meta mt-2', texto: 'Soma dos pedidos: ' + R.moeda(c.soma) + '. Para pagar mais (ajuda de custo, diária…), adicione o frete adicional.' }), abrir]);
+    }
+    var o = { adicional: atual > 0 ? valorNoCampo(atual) : '' };
+    var entradaAdicional = entrada(o, 'adicional', { inputmode: 'decimal', placeholder: '0,00', 'data-numero': '', mascara: mascaraValor }, function () {
+      var n = R.lerNumero(o.adicional) || 0;
+      estado.frete = valorNoCampo(R.arred(c.soma + n)); estado.freteEditado = true; obj.frete = estado.frete; frete.value = estado.frete;
+    });
+    guardarCampo(entradaAdicional);
+    var tirar = h('button', { type: 'button', 'class': 'btn leve pequeno mt-2', texto: 'Tirar o adicional', onclick: function () { estado.adicionalAberto = false; freteSegueSoma(); desenhar(); } });
+    return h('div', { 'data-parte': 'adicional' }, [
+      h('div', { 'class': 'campos mt-2' }, [campo('Frete adicional', entradaAdicional, 'adicional', false, '', { antes: 'R$' })]),
+      h('p', { 'class': 'meta', texto: 'Soma dos pedidos ' + R.moeda(c.soma) + ' + adicional = frete da entrega. Explique o motivo abaixo.' }),
+      tirar
+    ]);
+  }
+
+  function passo4(m, c) {
+    var ed = estado.edicao;
+    juntar(m, cabecalho('Confira antes de confirmar', ed ? 'Veja o que muda no manifesto e explique o motivo.' : 'O frete já vem igual à soma dos pedidos. Se algo estiver errado, use Voltar.'));
+    m.appendChild(h('p', { 'class': 'meta', texto: 'Manifesto ' + milhar(c.manifesto.numero) + ' · ' + dataBR(estado.manifesto.data) + ' · ' + dadosMotorista() + ' · Responsável: ' + estado.responsavel }));
+    var obj = { frete: estado.freteEditado ? estado.frete : valorNoCampo(c.frete) };
+    var campoAdicional = null;   // preenchido abaixo, só para a conta autorizada
+    var frete = entrada(obj, 'frete', { inputmode: 'decimal', placeholder: '0,00', 'data-numero': '', mascara: mascaraValor }, function () {
+      estado.frete = obj.frete; estado.freteEditado = true;
+      if (campoAdicional) { var d = R.arred((R.lerNumero(obj.frete) || 0) - c.soma); campoAdicional.value = d > 0 ? valorNoCampo(d) : ''; }
+    });
+    // ao entrar no campo o valor fica selecionado: o que se digita substitui, em vez de entrar depois dos centavos
+    frete.addEventListener('focus', function () { setTimeout(function () { if (document.activeElement === frete) frete.select(); }, 0); });
+    var motivo = entrada(estado, 'motivoViagem', { linhas: true, maxlength: 300, placeholder: 'Ex.: ajuda de custo combinada para guardar o material' });
+    m.appendChild(h('section', { 'class': 'caixa', id: 'caixaViagem' }, [
+      h('div', { 'class': 'campos' }, [campo('Frete da entrega', frete, 'frete', true, '', { antes: 'R$' })]),
+      blocoDoAdicional(c, obj, frete, function (el) { campoAdicional = el; }),
+      h('button', { type: 'button', 'class': 'btn leve pequeno mt-2', texto: 'Usar a soma dos pedidos', onclick: function () { estado.freteEditado = true; estado.frete = valorNoCampo(calcular().soma); estado.motivoViagem = ''; desenhar(); } }),
+      h('div', { id: 'alertas', 'aria-live': 'polite' }),
+      h('div', { 'class': 'extra', id: 'blocoMotivo', hidden: '' }, [campo('Motivo da diferença para a soma', motivo, 'motivoViagem', true)])
+    ]));
+    if (!ed) {
+      var q = quantidadesDe(estado.programacao, prazosDoLancamento());
+      m.appendChild(h('p', { 'class': 'meta', texto: 'Rota ' + estado.programacao.rota + ' · ' + quantidade(q.d + q.d1 + q.d3, 'entrega', 'entregas') + ' (' + textoDosPrazos(q) + ')' + (estado.programacao.observacao ? ' · ' + estado.programacao.observacao : '') }));
+    }
+    if (ed) {
+      m.appendChild(h('section', { 'class': 'caixa', id: 'caixaAlteracao' }, [
+        h('h2', { texto: 'O que muda' }), h('div', { id: 'oQueMuda' }),
+        h('div', { 'class': 'nota ok', id: 'soTroca', hidden: '', texto: 'Troca do fictício por um motorista: não conta como erro nem como ajuste.' }),
+        h('div', { 'class': 'campos' }, [campoQuem(ed, 'Quem está alterando')]),
+        h('div', { 'class': 'campos', id: 'blocoTipoDeErro' }, [campoTipoDeErro(ed)]),
+        h('div', { 'class': 'campos' }, [campo('Motivo da alteração', entrada(ed, 'motivo', { linhas: true, maxlength: 300, placeholder: 'Ex.: pedido remanejado para outra entrega' }), 'motivoAlteracao', true)])
+      ]));
+    }
+    m.appendChild(h('div', { id: 'resumo' }));
+  }
+
+  function desenharResumo(c) {
+    var m = $('resumo');
+    m.textContent = '';
+    function bloco(titulo, filhos) { m.appendChild(h('section', { 'class': 'caixa' }, [h('h2', { texto: titulo })].concat(filhos))); }
+    function dl(linhas) {
+      var el = h('dl');
+      linhas.forEach(function (l) { el.appendChild(h('dt', { texto: l[0] })); el.appendChild(h('dd', { 'class': 'num', texto: l[1] })); });
+      return el;
+    }
+    var porTipo = R.TIPOS.map(function (t) {
+      var l = c.avaliados.filter(function (a) { return a.item.tipo === t; });
+      return l.length ? [NOMES[t] + ' (' + l.length + ')', R.moeda(l.reduce(function (s, a) { return s + (a.valor || 0); }, 0))] : null;
+    }).filter(Boolean);
+    bloco('Valores', [dl(porTipo.concat([['Soma dos pedidos', R.moeda(c.soma)]], c.frete === null ? [] : [['Ajuste no frete da entrega', R.moeda(c.frete - c.soma)], ['Frete da entrega', R.moeda(c.frete)]]))]);
+    var pesoTon = c.avaliados.filter(function (a) { return a.item.tipo === 'TONELADA'; }).reduce(function (s, a) { return s + a.item.peso; }, 0);
+    bloco('Carga', [dl([['Pedidos', String(c.avaliados.length)], ['Peso total', kg(c.peso)], ['Peso cobrado por tonelada', kg(pesoTon)]])]);
+    bloco('Pedidos', [h('ul', { 'class': 'lista' }, c.avaliados.map(function (a) {
+      return h('li', { texto: milhar(a.item.pedido) + ' · ' + kg(a.item.peso) + ' · ' + NOMES[a.item.tipo] + ' · ' + (a.valor === null ? '—' : R.moeda(a.valor).replace(' ', '\u00a0')) });
+    }))]);
+    var just = [];
+    c.avaliados.forEach(function (a) {
+      var i = a.item;
+      if (a.repetido) just.push('Pedido ' + milhar(i.pedido) + ' enviado de novo (' + i.repeticaoCategoria + '): ' + i.repeticaoTexto);
+      if (a.trocaParaTonelada !== null) just.push('Pedido ' + milhar(i.pedido) + ': ' + R.textoTrocaParaTonelada(a.trocaParaTonelada) + '.');
+      if (a.pedeObs) just.push('Pedido ' + milhar(i.pedido) + ' · ' + R.moeda(i.custo || 0) + (a.acimaDoMaximo ? ' (' + i.categoria + ', solicitado por ' + i.solicitante + ', adicionado por ' + a.contaDoItem + ')' : '') + ': ' + i.obs);
+    });
+    if (c.viagem.pedeMotivo) just.push('Frete da entrega: ' + c.motivoViagem);
+    bloco('Cobranças adicionais e justificativas', [just.length ? h('ul', { 'class': 'lista' }, just.map(function (t) { return h('li', { texto: t }); })) : h('p', { texto: 'Nenhuma.' })]);
+  }
+
+  function atualizarPasso4(c) {
+    var box = $('alertas');
+    box.textContent = '';
+    alertasDaViagem(c).forEach(function (a) { box.appendChild(a); });
+    if (c.viagem.bloqueado) {
+      box.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, [h('strong', {}, [icone('cadeado'), 'Acréscimo não permitido nesta conta']), c.viagem.problemas[0].texto]));
+    }
+    if (c.viagem.diferenca !== null && c.viagem.pedeMotivo) {
+      box.appendChild(h('div', { 'class': 'nota erro' }, [h('strong', { texto: R.moeda(Math.abs(c.viagem.diferenca)) + (c.viagem.diferenca > 0 ? ' acima' : ' abaixo') + ' da soma dos pedidos' }),
+        'Informe o motivo para continuar.', c.viagem.diferenca < 0 ? h('span', { 'class': 'prov', texto: 'regra provisória' }) : null]));
+    }
+    $('blocoMotivo').hidden = !c.viagem.pedeMotivo;
+    // bloqueado: o campo fica destacado e o texto aparece só no quadro com o cadeado
+    marcarCampos($('caixaViagem'), c.viagem.bloqueado ? [{ campo: 'frete', texto: '' }] : c.viagem.problemas);
+    if (estado.edicao) {
+      var anterior = estado.edicao.registro, md = c.mudancas, ajuste = R.arred(anterior.frete - anterior.soma);
+      var caixa = $('oQueMuda'), linhas = descreverMudancas(md);
+      caixa.textContent = '';
+      caixa.appendChild(linhas.length ? h('ul', { 'class': 'lista' }, linhas.map(function (t) { return h('li', { texto: t }); })) : h('p', { texto: 'Nada foi alterado.' }));
+      if (md.composicao && Math.abs(ajuste) > R.REGRAS.tolerancia) {
+        caixa.appendChild(h('div', { 'class': 'nota aviso', texto: 'O frete salvo tinha um ajuste de ' + R.moeda(ajuste) + ' sobre a soma. Como os pedidos ou o motorista mudaram, ele não é mantido automaticamente.' }));
+      }
+      var troca = R.soTrocaDeProvisorio(anterior, c, estado.motorista, estado.responsavel);
+      $('soTroca').hidden = !troca;
+      $('blocoTipoDeErro').hidden = troca;
+      marcarCampos($('caixaAlteracao'), c.errosEdicao);
+    }
+    desenharResumo(c);
+  }
+
+</script>

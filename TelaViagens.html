@@ -1,0 +1,625 @@
+<script>
+  // ── viagens: o cronograma da equipe num calendário e um painel para cada dia ──
+  // Placa na planilha = viagem já gerada; sem placa = a gerar.
+  var viagens = { mes: '', dia: '', tela: 'calendario', status: 'carregando', erro: '', dados: null, vez: 0, marcados: {}, para: '', placaAlvo: '', tirar: false,
+    filtro: '', busca: '', abertas: {}, novo: null, gravando: false, aviso: null, copia: '',
+    separacao: { data: '', status: '', erro: '', pedidos: {}, desligado: false, vez: 0, espera: 0 } };
+  function naViagens() { return estado.passo === 1 && !estado.edicao && estado.aba === 'viagens' && !rascunhoPendente; }
+  function carregarViagens(mes) {
+    var vez = ++viagens.vez;
+    if (viagens.dados && viagens.dados.mes !== mes) { viagens.dados = null; viagens.copia = ''; }   // não mostra os dias de um mês com o nome de outro
+    viagens.mes = mes || ''; viagens.status = 'carregando';
+    if (!viagens.dados) abrirCopiaDasViagens();
+    redesenharViagens();
+    servidor('lancViagens', [viagens.mes]).then(function (r) {
+      if (vez !== viagens.vez) return;
+      // marcado em cima da cópia continua marcado se a linha veio igual; no resto, as linhas podem ter mudado na planilha
+      viagens.marcados = viagens.copia ? marcadosQueContinuam(viagens.dados, r) : {};
+      viagens.dados = r; viagens.mes = r.mes; viagens.status = 'ok'; viagens.copia = ''; viagens.tirar = false;
+      guardarCopiaDasViagens(r);
+      redesenharViagens();
+      if (viagens.tela === 'dia') carregarSeparacao();
+    }).catch(function (e) {
+      if (vez !== viagens.vez) return;
+      viagens.status = 'falhou'; viagens.erro = e.message; redesenharViagens();
+    });
+  }
+  // ler o cronograma leva alguns segundos: a última leitura do mês atual fica no navegador e aparece na hora, enquanto a nova não chega.
+  // Gravar em cima dela é seguro: o servidor recusa se a linha mudou na planilha.
+  function guardarCopiaDasViagens(r) {
+    if (!r.indisponivel && r.mes === hojeISO().slice(0, 7)) guardar('viagens', { versao: SESSAO.versao, quando: new Date().toISOString(), dados: r });
+  }
+  function abrirCopiaDasViagens() {
+    var c = guardado('viagens', null), atual = hojeISO().slice(0, 7);
+    if ((viagens.mes && viagens.mes !== atual) || !c || c.versao !== SESSAO.versao || !c.dados || c.dados.mes !== atual) return;
+    var quando = new Date(c.quando), hora = quando.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    viagens.dados = Object.assign({}, c.dados, { hoje: hojeISO() });
+    viagens.mes = atual;
+    viagens.copia = quando.toDateString() === new Date().toDateString() ? 'das ' + hora : 'de ' + quando.toLocaleDateString('pt-BR').slice(0, 5) + ' às ' + hora;
+  }
+  function marcadosQueContinuam(antes, depois) {
+    function retratos(d) {
+      var por = {}, dia = d && d.dias && d.dias.filter(function (x) { return x.d === viagens.dia; })[0];
+      if (dia) linhasDoDia(dia).forEach(function (l) { por[l.linha] = [l.pedido, l.peso, l.local, l.placa || ''].join('|'); });
+      return por;
+    }
+    var velhos = retratos(antes), novos = retratos(depois), ficam = {};
+    Object.keys(viagens.marcados).forEach(function (n) { if (novos[n] !== undefined && novos[n] === velhos[n]) ficam[n] = true; });
+    return ficam;
+  }
+  function redesenharViagens() { if (naViagens() && $('viagens')) mantendoFoco([$('viagens')], function () { preencherViagens($('viagens')); }); mostrarModalDoPedido(); }
+  /** A tela de um dia é só dela: as seções somem e o caminho de volta é o "Calendário". */
+  function telaDoDia() { document.body.classList.toggle('dia-de-viagem', naViagens() && viagens.tela === 'dia'); }
+  function desenharViagens(m) {
+    var caixa = h('div', { id: 'viagens' });
+    m.appendChild(caixa);
+    preencherViagens(caixa);
+  }
+  function abrirDia(iso, filtro) {
+    var outroDia = iso !== viagens.dia;
+    viagens.dia = iso; viagens.tela = 'dia';
+    if (outroDia) { viagens.marcados = {}; viagens.novo = null; viagens.aviso = null; viagens.para = ''; viagens.placaAlvo = ''; viagens.filtro = ''; viagens.busca = ''; viagens.abertas = {}; viagens.tirar = false; }
+    if (filtro !== undefined) viagens.filtro = filtro;
+    if (iso.slice(0, 7) !== viagens.mes) carregarViagens(iso.slice(0, 7)); else { redesenharViagens(); carregarSeparacao(); }
+    focarTituloDeViagens();
+  }
+  function voltarAoCalendario() { viagens.tela = 'calendario'; viagens.marcados = {}; viagens.aviso = null; redesenharViagens(); focarTituloDeViagens(); }
+  function focarTituloDeViagens() { window.scrollTo(0, 0); var t = $('titulo'); if (t) t.focus({ preventScroll: true }); }
+  function toneladas(n) { return (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' t'; }
+  function mesVizinho(ym, n) { var t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5)) - 1 + n; return Math.floor(t / 12) + '-' + String(t % 12 + 101).slice(1); }
+  function diaVizinho(iso, n) { var d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8)) + n); return d.getFullYear() + '-' + String(d.getMonth() + 101).slice(1) + '-' + String(d.getDate() + 100).slice(1); }
+  function botaoDeViagens(texto, aoClicar, foco, rotulo, classe) {
+    var b = botao(texto, aoClicar, classe);
+    b.setAttribute('data-foco', foco);
+    if (rotulo) b.setAttribute('aria-label', rotulo);
+    return b;
+  }
+  function preencherViagens(caixa) {
+    caixa.textContent = '';
+    telaDoDia();
+    var d = viagens.dados, noDia = viagens.tela === 'dia';
+    if (!noDia) caixa.appendChild(h('h1', { 'class': 'titulo-viagens', texto: 'Viagens', tabindex: '-1', id: 'titulo' }));
+    else caixa.appendChild(topoDoDia(d));
+    if (viagens.status === 'falhou') {
+      caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui ler o cronograma. ' + frase(viagens.erro) + ' ', botao('Tentar de novo', function () { carregarViagens(viagens.mes); })]));
+    }
+    if (!d) { if (viagens.status === 'carregando') caixa.appendChild(h('div', { 'class': 'caixa carregando-viagens', role: 'status', texto: 'Lendo o cronograma…' })); return; }
+    if (viagens.copia) caixa.appendChild(h('p', { 'class': 'nota aviso leitura-antiga', role: 'status', texto: 'Mostrando a leitura ' + viagens.copia + '.' + (viagens.status === 'carregando' ? ' Atualizando…' : '') }));
+    if (d.indisponivel) { caixa.appendChild(h('div', { 'class': 'nota aviso', role: 'alert', texto: d.indisponivel })); return; }
+    if (noDia) { preencherDia(caixa, d); return; }
+    caixa.appendChild(calendarioDeViagens(d));
+    var conferir = conferirNaPlanilha(d);
+    if (conferir) caixa.appendChild(conferir);
+  }
+
+  // ── leituras de um dia ──
+  function diaVazio(iso) { return { d: iso, pedidos: 0, peso: 0, semPlaca: 0, viagens: [], semCarro: [] }; }
+  function linhasDoDia(dia) {
+    return dia.semCarro.reduce(function (l, g) { return l.concat(g.linhas); }, []).concat(dia.viagens.reduce(function (l, v) { return l.concat(v.linhas.map(function (x) { return Object.assign({ placa: v.placa }, x); })); }, []));
+  }
+  function repetidoNoDia(l) { return !!l.repetido && l.repetido.some(function (o) { return o.data === viagens.dia; }); }
+  function comProblema(g) { return !!g.acima || g.linhas.some(function (l) { return !!l.pesoErrado || repetidoNoDia(l); }); }
+  function somaDe(grupos) { return grupos.reduce(function (t, g) { t.pedidos += g.pedidos; t.peso = R.arred(t.peso + g.peso); t.viagens++; return t; }, { pedidos: 0, peso: 0, viagens: 0 }); }
+
+  // ── o calendário ──
+  /** Todos os destinos do dia, com e sem placa: o que tem mais pedidos primeiro. */
+  function destinosDoDia(x) {
+    var por = {};
+    linhasDoDia(x).forEach(function (l) {
+      var k = l.local || 'Sem local', g = por[k] || (por[k] = { nome: k, pedidos: 0, peso: 0 });
+      g.pedidos++; g.peso = R.arred(g.peso + l.peso);
+    });
+    return Object.keys(por).map(function (k) { return por[k]; }).sort(function (a, b) { return b.pedidos - a.pedidos || b.peso - a.peso || (a.nome < b.nome ? -1 : 1); });
+  }
+  /** Peso que cabe no card: abaixo de uma tonelada em quilos, para não virar "0 t". */
+  function pesoNoCard(n) { return !n ? 'sem peso' : n < 1000 ? Math.round(n) + ' kg' : toneladas(n); }
+  /** O corpo do card: para onde vai (destino, pedidos e peso) e, embaixo, o que falta gerar e os carros já gerados. */
+  function resumoDoDia(x) {
+    var destinos = destinosDoDia(x), cabem = destinos.length > 4 ? 3 : 4, resto = destinos.slice(cabem);
+    // o estado (-GO) fica de fora para o destino caber na célula; o dia aberto mostra inteiro
+    var itens = destinos.slice(0, cabem).map(function (g) {
+      return h('span', { 'class': 'cal-destino' }, [h('span', { texto: g.nome.replace(/-[A-Z]{2}$/, '') }), h('b', { texto: g.pedidos + ' · ' + pesoNoCard(g.peso) })]);
+    });
+    if (resto.length) itens.push(h('span', { texto: '+ ' + resto.length + ' destinos (' + quantidade(resto.reduce(function (n, g) { return n + g.pedidos; }, 0), 'pedido', 'pedidos') + ')' }));
+    var pe = [];
+    if (x.semPlaca) pe.push(h('span', { 'class': 'cal-a-gerar', texto: x.semPlaca + ' a gerar' }));
+    if (x.viagens.length) pe.push(h('span', { 'class': 'cal-placas', texto: quantidade(x.viagens.length, 'viagem', 'viagens') + ': ' + x.viagens.map(function (v) { return v.placa; }).join(', ') }));
+    itens.push(h('span', { 'class': 'cal-pe' }, pe));
+    return h('span', { 'class': 'cal-resumo' }, itens);
+  }
+  /** Os dias de hoje em diante com pedido sem placa: é por onde o trabalho começa. */
+  function aGerarAdiante(d) {
+    var dias = d.dias.filter(function (x) { return x.d >= d.hoje && x.semPlaca; });
+    if (!dias.length) return null;
+    return h('div', { 'class': 'a-gerar-adiante' }, [h('strong', { texto: 'A gerar de hoje em diante:' })].concat(dias.slice(0, 10).map(function (x) {
+      return botaoDeViagens((x.d === d.hoje ? 'Hoje' : dataBR(x.d).slice(0, 5)) + ' · ' + quantidade(x.semPlaca, 'pedido', 'pedidos'), function () { abrirDia(x.d, 'gerar'); }, 'gerar:' + x.d);
+    }), dias.length > 10 ? [h('span', { 'class': 'meta', texto: '+ ' + (dias.length - 10) + ' dias' })] : []));
+  }
+  function calendarioDeViagens(d) {
+    var porDia = {}, max = 1, m = { pedidos: 0, peso: 0, aGerar: 0, geradas: 0 };
+    d.dias.forEach(function (x) {
+      porDia[x.d] = x; max = Math.max(max, x.pedidos); m.pedidos += x.pedidos; m.peso = R.arred(m.peso + x.peso); m.aGerar += x.semPlaca;
+      m.geradas += x.viagens.length;
+    });
+    var nivel = function (n) { return !n ? 0 : Math.min(4, Math.max(1, Math.ceil(n / max * 4))); };
+    var ant = botaoDeViagens('‹', function () { carregarViagens(mesVizinho(d.mes, -1)); }, 'mesAnterior', 'Mês anterior');
+    var prox = botaoDeViagens('›', function () { carregarViagens(mesVizinho(d.mes, 1)); }, 'mesSeguinte', 'Próximo mês');
+    ant.disabled = d.mes <= d.primeiro; prox.disabled = d.mes >= d.ultimo;
+    var grade = h('div', { 'class': 'cal' });
+    ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].forEach(function (t) { grade.appendChild(h('div', { 'class': 'cal-sem', texto: t })); });
+    var ano = Number(d.mes.slice(0, 4)), mes = Number(d.mes.slice(5));
+    var antes = (new Date(ano, mes - 1, 1).getDay() + 6) % 7, nDias = new Date(ano, mes, 0).getDate();
+    for (var i = 0; i < antes; i++) grade.appendChild(h('div', { 'aria-hidden': 'true' }));
+    for (var n = 1; n <= nDias; n++) {
+      var iso = d.mes + '-' + String(n + 100).slice(1), x = porDia[iso];
+      var dica = dataBR(iso) + ': ' + (x ? quantidade(x.pedidos, 'pedido', 'pedidos') + ', ' + toneladas(x.peso) + ', ' + quantidade(x.viagens.length, 'viagem gerada', 'viagens geradas') + (x.semPlaca ? ', ' + x.semPlaca + ' a gerar' : '') + (x.conferir ? ', tem peso para conferir' : '') +
+        '. Destinos: ' + destinosDoDia(x).map(function (g) { return g.nome + ' ' + g.pedidos + ' (' + pesoNoCard(g.peso) + ')'; }).join(', ') : 'sem pedidos');
+      grade.appendChild(h('button', { type: 'button', 'class': 'cal-c n' + nivel(x ? x.pedidos : 0) + (iso === d.hoje ? ' hoje' : ''), title: dica, 'aria-label': dica + '. Abrir o dia', 'data-foco': 'dia:' + iso, onclick: (function (quando) { return function () { abrirDia(quando); }; })(iso) }, [
+        h('span', { 'class': 'cal-dia' }, [dataBR(iso).slice(0, 5), x && x.conferir ? h('span', { 'class': 'cal-alerta', 'aria-hidden': 'true', texto: '!' }) : null]),
+        x ? h('span', { 'class': 'cal-qtd num' }, [String(x.pedidos), h('span', { 'class': 'cal-unidade', texto: x.pedidos === 1 ? ' pedido' : ' pedidos' }), h('small', { texto: pesoNoCard(x.peso) })]) : null,
+        x ? resumoDoDia(x) : null
+      ]));
+    }
+    return h('section', { 'class': 'caixa calendario-viagens' }, [
+      h('div', { 'class': 'cal-topo' }, [ant, h('h2', { texto: comMaiuscula(nomeDoMes(d.mes)) }), prox,
+        botaoDeViagens(viagens.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { carregarViagens(d.mes); }, 'atualizarViagens')]),
+      h('dl', { 'class': 'numeros-do-mes' }, [['Pedidos', m.pedidos], ['Peso', toneladas(m.peso)], ['A gerar', m.aGerar], ['Viagens geradas', m.geradas]].map(function (p) {
+        return h('div', { 'class': p[0] === 'A gerar' && p[1] ? 'falta' : '' }, [h('dt', { texto: p[0] }), h('dd', { 'class': 'num', texto: String(p[1]) })]);
+      })),
+      aGerarAdiante(d),
+      grade,
+      h('div', { 'class': 'cal-rodape' }, [
+        h('span', {}, ['Mais escuro = mais pedidos · ', h('span', { 'class': 'cal-unidade', texto: 'em cada destino: pedidos · peso · ' }), '! = peso para conferir']),
+        h('span', { 'class': 'cal-legenda', 'aria-hidden': 'true' }, ['menos '].concat([0, 1, 2, 3, 4].map(function (k) { return h('i', { 'class': 'n' + k }); }), [' mais']))
+      ])
+    ]);
+  }
+
+  // ── o painel de um dia ──
+  function topoDoDia(d) {
+    var doDia = d && !d.indisponivel ? d.dias.filter(function (x) { return x.d === viagens.dia; })[0] : null;
+    var novo = botaoDeViagens('+ Adicionar pedido', function () {
+      viagens.novo = { data: viagens.dia, pedido: '', peso: '', local: '', placa: '', obs: '', retorno: false, frete: '', problemas: [], confirmar: '', doBot: '' };
+      viagens.aviso = null; redesenharViagens();
+    }, 'novoPedidoDoDia', '', 'primario pequeno');
+    novo.disabled = !d || !!d.indisponivel;
+    return h('div', { 'class': 'topo-dia' }, [
+      botaoDeViagens('← Calendário', voltarAoCalendario, 'voltarCalendario'),
+      h('div', { 'class': 'topo-dia-data' }, [
+        botaoDeViagens('‹', function () { abrirDia(diaVizinho(viagens.dia, -1)); }, 'diaAnterior', 'Dia anterior'),
+        h('h1', { texto: comMaiuscula(dataPorExtenso(viagens.dia)) + '/' + viagens.dia.slice(0, 4), tabindex: '-1', id: 'titulo' }),
+        botaoDeViagens('›', function () { abrirDia(diaVizinho(viagens.dia, 1)); }, 'diaSeguinte', 'Próximo dia')
+      ]),
+      h('div', { 'class': 'topo-dia-acoes' }, [botaoDeSeparacao(doDia, 'enviarSeparacao', 'pequeno'), novo, botaoDeViagens(viagens.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { carregarViagens(viagens.mes); }, 'atualizarViagens')])
+    ]);
+  }
+  function preencherDia(caixa, d) {
+    var dia = d.dias.filter(function (x) { return x.d === viagens.dia; })[0] || diaVazio(viagens.dia);
+    if (viagens.aviso) caixa.appendChild(h('div', { 'class': 'nota ' + viagens.aviso.tom, role: viagens.aviso.tom === 'ok' ? 'status' : 'alert', texto: viagens.aviso.texto }));
+    var daSeparacao = painelDaSeparacao(dia);
+    if (daSeparacao) caixa.appendChild(daSeparacao);
+    caixa.appendChild(resumoDoPainel(d, dia));
+    if (!dia.pedidos) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhum pedido neste dia.' })); return; }
+    var lista = h('div', { id: 'listaViagens' });
+    var busca = h('input', { type: 'search', 'data-foco': 'buscaViagens', autocomplete: 'off', placeholder: 'Pedido, placa, motorista ou destino', 'aria-label': 'Pesquisar no dia' });
+    busca.value = viagens.busca;
+    busca.addEventListener('input', function () { viagens.busca = busca.value; mantendoFoco([lista], function () { preencherLista(lista, dia); }); });
+    var contagem = { '': dia.viagens.length + dia.semCarro.length, gerar: dia.semCarro.length, gerada: dia.viagens.length, atencao: dia.viagens.concat(dia.semCarro).filter(comProblema).length };
+    caixa.appendChild(h('div', { 'class': 'barra-filtros' }, [
+      h('div', { 'class': 'filtro-rota', role: 'group', 'aria-label': 'Filtrar por situação' }, [['', 'Todas'], ['gerar', 'A gerar'], ['gerada', 'Gerada'], ['atencao', 'Com atenção']].map(function (f) {
+        var b = botaoDeViagens(f[1] + ' (' + contagem[f[0]] + ')', function () { viagens.filtro = f[0]; redesenharViagens(); }, 'filtro:' + f[0]);
+        b.setAttribute('aria-pressed', viagens.filtro === f[0] ? 'true' : 'false');
+        return b;
+      })),
+      busca
+    ]));
+    caixa.appendChild(lista);
+    preencherLista(lista, dia);
+    var barra = barraDosMarcados(d, dia);
+    if (barra) caixa.appendChild(barra);
+  }
+  /** O quadro do dia, no mesmo desenho do "Resumo do dia" da Programação: situações e, ao lado, os destinos. */
+  function resumoDoPainel(d, dia) {
+    var aGerar = somaDe(dia.semCarro), destinos = {};
+    linhasDoDia(dia).forEach(function (l) {
+      var k = l.local || 'Sem local', x = destinos[k] || (destinos[k] = { nome: k, pedidos: 0, peso: 0, viagens: {} });
+      x.pedidos++; x.peso = R.arred(x.peso + l.peso); if (l.placa) x.viagens[l.placa] = true;
+    });
+    var todos = Object.keys(destinos).map(function (k) { return destinos[k]; }).sort(function (a, b) { return b.pedidos - a.pedidos; });
+    var mostrados = todos.slice(0, todos.length > 6 ? 5 : 6);
+    if (todos.length > 6) mostrados.push(todos.slice(5).reduce(function (t, x) { t.pedidos += x.pedidos; t.peso = R.arred(t.peso + x.peso); Object.assign(t.viagens, x.viagens); return t; }, { nome: 'Outros (' + (todos.length - 5) + ')', pedidos: 0, peso: 0, viagens: {} }));
+    var colunas = [{ nome: 'Total', pedidos: dia.pedidos, peso: dia.peso, viagens: dia.viagens.length }, { nome: 'A gerar', pedidos: aGerar.pedidos, peso: aGerar.peso, viagens: null, falta: true }]
+      .concat([Object.assign(somaDe(dia.viagens), { nome: 'Gerada' })])
+      .concat(mostrados.map(function (x, i) { return { nome: x.nome, pedidos: x.pedidos, peso: x.peso, viagens: Object.keys(x.viagens).length, grupo: i === 0 }; }));
+    var tabela = h('table', {}, [
+      h('thead', {}, [h('tr', {}, [h('th', { scope: 'col' })].concat(colunas.map(function (c) { return h('th', { scope: 'col', 'class': c.grupo ? 'grupo-rotas' : '', texto: c.nome }); })))]),
+      h('tbody', {}, [['pedidos', 'Pedidos'], ['peso', 'Peso (kg)'], ['viagens', 'Viagens']].map(function (l) {
+        return h('tr', {}, [h('th', { scope: 'row', texto: l[1] })].concat(colunas.map(function (c) {
+          var v = c[l[0]], classe = 'num' + (c.grupo ? ' grupo-rotas' : '') + (c.falta && v > 0 ? (l[0] === 'peso' ? ' falta-peso' : ' falta') : '');
+          return h('td', { 'class': classe, texto: v === null ? '—' : l[0] === 'peso' ? (numTexto(v) || '0') : String(v) });
+        })));
+      }))
+    ]);
+    tabela.setAttribute('aria-label', 'Resumo do dia por situação e por destino');
+    var linhas = linhasDoDia(dia), conta = function (lista, um, varios) { return lista ? quantidade(lista, um, varios) : ''; };
+    var problemas = [conta(linhas.filter(function (l) { return l.pesoErrado; }).length, 'pedido com peso errado', 'pedidos com peso errado'),
+      conta(dia.viagens.filter(function (v) { return v.acima; }).length, 'viagem acima da capacidade', 'viagens acima da capacidade'),
+      conta(linhas.filter(repetidoNoDia).length, 'linha com pedido repetido no dia', 'linhas com pedido repetido no dia')].filter(String);
+    var usadas = {};
+    dia.viagens.forEach(function (v) { usadas[R.normalizarPlaca(v.placa) || v.placa] = true; });
+    var livres = d.frota.filter(function (p) { return !usadas[R.normalizarPlaca(p) || p]; });
+    return h('section', { 'class': 'caixa painel-dia', 'aria-label': 'Resumo do dia' }, [
+      h('p', { 'class': 'gerar' }, [h('strong', { 'class': 'num', texto: String(aGerar.pedidos) }), h('span', { texto: aGerar.pedidos === 1 ? 'pedido a gerar' : 'pedidos a gerar' }), h('span', { 'class': 'meta num', texto: '· ' + kg(aGerar.peso) + ' · de ' + dia.pedidos + ' pedidos do dia' })]),
+      problemas.length ? h('div', { 'class': 'precisa-acao', role: 'status' }, [h('strong', { texto: 'Conferir: ' + problemas.join(' · ') }), botaoDeViagens('Ver', function () { viagens.filtro = 'atencao'; redesenharViagens(); }, 'verAtencao')]) : null,
+      h('div', { 'class': 'rolagem' }, [tabela]),
+      d.frota.length ? recolhivel({ titulo: 'Frota sem viagem neste dia', chave: 'frotaLivre', quantidade: livres.length }, [h('div', { 'class': 'chips' }, livres.map(function (p) { return chip(p, 'contorno'); }))]) : null
+    ]);
+  }
+  function combinaComBusca(g, linhas) {
+    var q = soLetrasENumeros(semAcento(viagens.busca));
+    if (!q) return linhas;
+    var tem = function (t) { return soLetrasENumeros(semAcento(t)).indexOf(q) >= 0; };
+    if (tem(g.placa || '') || tem(g.motorista || '') || tem(g.local || '')) return linhas;
+    return linhas.filter(function (l) { return tem(l.pedido) || tem(l.local) || tem(l.obs); });
+  }
+  function preencherLista(lista, dia) {
+    lista.textContent = '';
+    var filtro = viagens.filtro, buscando = !!viagens.busca.trim();
+    var escolher = function (g, situacao) {
+      if (filtro === 'atencao' ? !comProblema(g) : filtro && filtro !== situacao) return null;
+      var linhas = combinaComBusca(g, g.linhas);
+      return linhas.length ? { g: g, linhas: linhas } : null;
+    };
+    var aGerar = dia.semCarro.map(function (g) { return escolher(g, 'gerar'); }).filter(Boolean);
+    var geradas = dia.viagens.map(function (v) { return escolher(v, 'gerada'); }).filter(Boolean);
+    if (aGerar.length) {
+      lista.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'A gerar: pedidos sem placa, por destino' }));
+      aGerar.forEach(function (x) { lista.appendChild(faixaAGerar(x.g, x.linhas, buscando)); });
+    }
+    if (geradas.length) {
+      lista.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'Viagens geradas, por placa' }));
+      geradas.forEach(function (x) { lista.appendChild(faixaDaViagem(x.g, x.linhas, buscando)); });
+    }
+    if (!aGerar.length && !geradas.length) lista.appendChild(h('div', { 'class': 'caixa', texto: buscando ? 'Nada com essa pesquisa.' : filtro === 'gerar' ? 'Nada a gerar neste dia.' : 'Nenhuma viagem neste filtro.' }));
+  }
+  function campoDaFaixa(rotulo, valor, abaixo) { return h('div', {}, [h('small', { texto: rotulo }), h('span', { 'class': 'num', texto: valor }), abaixo || null]); }
+  function observacoesDe(linhas) {
+    var obs = linhas.map(function (l) { return l.obs; }).filter(function (o, i, l) { return o && l.indexOf(o) === i; });
+    return obs.length ? h('div', { 'class': 'chips obs-da-faixa' }, obs.map(function (o) { return chip(o, 'contorno'); })) : null;
+  }
+  function avisosDa(g) {
+    var errados = g.linhas.filter(function (l) { return l.pesoErrado; }).length, repetidos = g.linhas.filter(repetidoNoDia).length;
+    var textos = [g.acima ? (g.capacidade ? 'Acima da capacidade do veículo.' : 'Acima do que um truck carrega.') : '',
+      errados ? quantidade(errados, 'pedido com peso errado, fora da soma.', 'pedidos com peso errado, fora da soma.') : '',
+      repetidos ? 'Pedido repetido neste dia.' : ''].filter(String);
+    return textos.length ? h('p', { 'class': 'aviso-viagem', texto: textos.join(' ') }) : null;
+  }
+  function botaoDosPedidos(chave, aberta) {
+    var b = botaoDeViagens((aberta ? 'Ocultar' : 'Ver') + ' pedidos', function () { viagens.abertas[chave] = !aberta; redesenharViagens(); }, 'pedidos:' + chave, '', 'leve pequeno');
+    b.setAttribute('aria-expanded', aberta ? 'true' : 'false');
+    return b;
+  }
+  function botaoDeMarcarTodos(chave, linhas) {
+    var todos = linhas.every(function (l) { return viagens.marcados[l.linha]; });
+    return botaoDeViagens(todos ? 'Desmarcar' : 'Marcar todos', function () {
+      linhas.forEach(function (l) { if (todos) delete viagens.marcados[l.linha]; else viagens.marcados[l.linha] = true; });
+      viagens.tirar = false; redesenharViagens();
+    }, 'todos:' + chave);
+  }
+  function tabelaDePedidos(linhas) { return h('ul', { 'class': 'pedidos-viagem' }, linhas.map(linhaDoCronograma)); }
+  function linhaDoCronograma(l) {
+    var outras = l.repetido ? 'Também em ' + l.repetido.map(function (o) { return (o.data ? dataBR(o.data).slice(0, 5) : 'data inválida') + (o.placa ? ' ' + o.placa : ' sem placa') + ' (linha ' + o.linha + ')'; }).join('; ') : '';
+    var marca = h('input', { type: 'checkbox', 'data-foco': 'marca:' + l.linha, onchange: function () { if (marca.checked) viagens.marcados[l.linha] = true; else delete viagens.marcados[l.linha]; viagens.tirar = false; redesenharViagens(); } });
+    marca.checked = !!viagens.marcados[l.linha];
+    return h('li', { 'class': marca.checked ? 'marcada' : '' }, h('label', {}, [marca,
+      h('strong', { 'class': 'num', texto: l.pedido || 'sem número' }),
+      h('span', {}, [l.local || 'sem local', marcaDaSeparacao(l)]),
+      h('span', { 'class': 'num peso' + (l.pesoErrado ? ' aviso-viagem' : ''), texto: l.pesoErrado ? 'peso ' + l.pesoErrado : kg(l.peso) }),
+      h('span', { 'class': 'obs', texto: l.obs }),
+      h('span', { 'class': 'meta linha-n', texto: 'linha ' + l.linha }),
+      outras ? h('span', { 'class': (repetidoNoDia(l) ? 'aviso-viagem' : 'meta') + ' outras', texto: outras }) : null
+    ]));
+  }
+  /** Pedidos sem placa de um destino: abertos, porque é o que precisa ser feito. */
+  function faixaAGerar(g, linhas, buscando) {
+    var chave = 'local:' + g.local, aberta = buscando || viagens.abertas[chave] !== false;
+    return h('article', { 'class': 'caixa faixa a-gerar' }, [
+      h('div', { 'class': 'quem' }, [h('h3', { texto: g.local || 'Sem local' }), h('div', { 'class': 'meta', texto: 'Sem placa' })]),
+      campoDaFaixa('Pedidos', String(g.pedidos)), campoDaFaixa('Peso', kg(g.peso)),
+      h('div', {}, [chip('A gerar', 'mudou')]),
+      h('div', { 'class': 'faixa-acoes' }, [botaoDeMarcarTodos(chave, linhas), botaoDosPedidos(chave, aberta)]),
+      observacoesDe(g.linhas), avisosDa(g),
+      aberta ? tabelaDePedidos(linhas) : null
+    ]);
+  }
+  /** Uma viagem gerada: veículo, destino e carga numa linha; os pedidos abrem embaixo. */
+  function faixaDaViagem(v, linhas, buscando) {
+    var chave = 'placa:' + v.placa, aberta = buscando || viagens.filtro === 'atencao' || !!viagens.abertas[chave];
+    var quanto = v.capacidade ? Math.round(v.peso / v.capacidade * 100) : 0, barra = h('span'); barra.style.width = Math.min(100, quanto) + '%';
+    return h('article', { 'class': 'caixa faixa gerada' + (v.acima ? ' acima' : '') }, [
+      h('div', { 'class': 'quem' }, [h('h3', { texto: v.placa }), h('div', { 'class': 'meta', texto: [v.motorista, v.tipo || 'veículo sem cadastro'].filter(String).join(' · ') })]),
+      campoDaFaixa('Destino', v.locais.join(', ') || 'sem local'),
+      campoDaFaixa('Pedidos', String(v.pedidos)),
+      campoDaFaixa('Peso', kg(v.peso), v.capacidade ? h('div', {}, [h('div', { 'class': 'barra', 'aria-hidden': 'true' }, barra), h('small', { 'class': 'num', texto: quanto + '% de ' + kg(v.capacidade) })]) : h('small', { texto: 'capacidade não cadastrada' })),
+      h('div', {}, [chip('Gerada', '')]),
+      h('div', { 'class': 'faixa-acoes' }, [botaoDosPedidos(chave, aberta)]),
+      observacoesDe(v.linhas), avisosDa(v),
+      aberta ? h('div', { 'class': 'pedidos-da-faixa' }, [botaoDeMarcarTodos(chave, linhas), tabelaDePedidos(linhas)]) : null
+    ]);
+  }
+  // ── pedidos marcados: placa e data ──
+  function barraDosMarcados(d, dia) {
+    var marcadas = linhasDoDia(dia).filter(function (l) { return viagens.marcados[l.linha]; });
+    if (!marcadas.length) return null;
+    var peso = R.arred(marcadas.reduce(function (t, l) { return t + l.peso; }, 0));
+    var daPlaca = function (p) { return dia.viagens.filter(function (v) { return (R.normalizarPlaca(v.placa) || v.placa) === (R.normalizarPlaca(p) || p); })[0]; };
+    var projecao = h('p', { 'class': 'projecao', role: 'status' });
+    var projetar = function () {
+      var v = daPlaca(viagens.placaAlvo), carro = d.veiculos.filter(function (x) { return x.placa === viagens.placaAlvo; })[0];
+      if (!viagens.placaAlvo) { projecao.textContent = 'Placa na planilha = viagem gerada.'; projecao.className = 'projecao meta'; return; }
+      var somados = marcadas.filter(function (l) { return l.placa !== viagens.placaAlvo; }).reduce(function (t, l) { return t + l.peso; }, 0);
+      var total = R.arred((v ? v.peso : 0) + somados), cap = carro && carro.capacidade;
+      projecao.textContent = viagens.placaAlvo + ' fica com ' + kg(total) + (cap ? ' de ' + kg(cap) + ' (' + Math.round(total / cap * 100) + '%)' : '') + (cap && total > cap ? ': acima da capacidade.' : '.');
+      projecao.className = 'projecao ' + (cap && total > cap ? 'aviso-viagem' : 'meta');
+    };
+    var placa = h('select', { id: 'placaAlvo', 'data-foco': 'placaAlvo', onchange: function () { viagens.placaAlvo = placa.value; redesenharViagens(); } }, [h('option', { value: '', texto: 'Escolha a placa' })].concat(d.veiculos.map(function (x) {
+      var v = daPlaca(x.placa);
+      return h('option', { value: x.placa, texto: x.placa + (v ? ' · já tem ' + v.pedidos + ' ped., ' + toneladas(v.peso) : x.tipo ? ' · ' + x.tipo : '') });
+    })));
+    placa.value = viagens.placaAlvo;
+    projetar();
+    var colocar = botaoDeViagens(viagens.gravando ? 'Salvando…' : 'Colocar na placa', function () { gravarPlaca(marcadas, viagens.placaAlvo); }, 'colocarPlaca', '', 'primario pequeno');
+    colocar.disabled = viagens.gravando || !viagens.placaAlvo;
+    var comPlaca = marcadas.filter(function (l) { return l.placa; });
+    var tirar = comPlaca.length ? botaoDeViagens(viagens.tirar ? 'Confirmar: tirar a placa de ' + comPlaca.length : 'Tirar a placa', function () { if (!viagens.tirar) { viagens.tirar = true; redesenharViagens(); return; } gravarPlaca(comPlaca, ''); }, 'tirarPlaca', '', 'leve pequeno') : null;
+    if (tirar) tirar.disabled = viagens.gravando;
+    var quando = h('input', { type: 'date', id: 'novaData', 'data-foco': 'novaData', onchange: function () { viagens.para = quando.value; } });
+    quando.value = viagens.para || diaVizinho(viagens.dia, 1);
+    var mudar = botaoDeViagens('Mudar a data', function () { viagens.para = quando.value; mudarDataDosMarcados(marcadas); }, 'mudarData', '', 'leve pequeno');
+    mudar.disabled = viagens.gravando;
+    return h('div', { 'class': 'barra-marcados', role: 'region', 'aria-label': 'Pedidos marcados' }, [
+      h('div', { 'class': 'marcados-total' }, [h('strong', { 'class': 'num', texto: quantidade(marcadas.length, 'pedido marcado', 'pedidos marcados') + ' · ' + kg(peso) }),
+        botaoDeViagens('Limpar', function () { viagens.marcados = {}; viagens.tirar = false; redesenharViagens(); }, 'limparMarcados')]),
+      h('div', { 'class': 'marcados-grupo' }, [h('label', { 'for': 'placaAlvo', texto: 'Placa' }), placa, colocar, tirar]),
+      h('div', { 'class': 'marcados-grupo' }, [h('label', { 'for': 'novaData', texto: 'Data' }), quando, mudar]),
+      h('div', { 'class': 'marcados-grupo' }, [botaoDeSeparacao(dia, 'enviarMarcados', 'pequeno'), viagens.dia < hojeISO() ? h('span', { 'class': 'aviso-viagem', texto: 'Data já passou: mude a data para enviar.' }) : null]),
+      projecao
+    ]);
+  }
+  // ── enviar para a separação: o sistema de ligação mostra os pedidos e espera alguém conferir ou liberar no Santri ──
+  function botaoDeSeparacao(dia, foco, classe) {
+    var todas = dia ? linhasDoDia(dia) : [], marcadas = todas.filter(function (l) { return viagens.marcados[l.linha]; });
+    var linhas = marcadas.length ? marcadas : todas;
+    var b = botaoDeViagens(viagens.gravando ? 'Salvando…' : 'Enviar para separação (' + (marcadas.length ? quantidade(marcadas.length, 'marcado', 'marcados') : 'todos: ' + todas.length) + ')',
+      function () { enviarParaSeparacao(linhas); }, foco, '', classe);
+    var passou = viagens.dia < hojeISO();
+    b.disabled = viagens.gravando || !linhas.length || passou;
+    if (passou) b.title = 'Data que já passou não vai para a separação.';
+    return b;
+  }
+  // ── o retorno da separação: o que já foi enviado e o que o sistema de ligação devolveu ──
+  var SITUACOES_DA_SEPARACAO = {
+    'enviado': ['Enviado, sem confirmação', 'mudou'], 'na tela': ['Na tela da separação', 'contorno'], 'liberado': ['Separação liberada', 'entrou'],
+    'na separação': ['Em separação', 'entrou'], 'conferir no Santri': ['Conferir no Santri', 'mudou'],
+    'não apareceu na Gerar Ordem': ['Não apareceu na Gerar Ordem', 'saiu'], 'tirado da tela': ['Tirado da tela da separação', 'saiu']
+  };
+  function numeroDoPedido(l) { return String(l.pedido || '').replace(/[.\s]/g, ''); }
+  function separacaoDo(l) { var s = viagens.separacao; return s.data === viagens.dia ? s.pedidos[numeroDoPedido(l)] || null : null; }
+  function marcaDaSeparacao(l) {
+    var p = separacaoDo(l);
+    if (!p) return null;
+    var m = SITUACOES_DA_SEPARACAO[p.situacao] || [p.situacao, 'contorno'];
+    var texto = p.situacao === 'enviado' && viagens.dia < hojeISO() ? 'Enviado' : m[0];
+    var marca = chip(texto, m[1] + ' marca-separacao');
+    marca.title = 'Enviado em ' + p.enviadoEm.slice(0, 16) + ' por ' + p.enviadoPor + (p.em ? '. Situação de ' + p.em : '');
+    return marca;
+  }
+  function carregarSeparacao() {
+    var s = viagens.separacao, dia = viagens.dia, vez = ++s.vez;
+    clearTimeout(s.espera);
+    if (s.data !== dia) { s.data = dia; s.pedidos = {}; s.erro = ''; s.status = 'carregando'; s.desligado = false; redesenharViagens(); }
+    var antes = JSON.stringify([s.status, s.erro, s.pedidos, s.desligado]);
+    var terminar = function () {
+      if (JSON.stringify([s.status, s.erro, s.pedidos, s.desligado]) !== antes) redesenharViagens();
+      esperarSeparacao();
+    };
+    servidor('lancViagensSeparacaoSituacao', [dia]).then(function (r) {
+      if (vez !== s.vez) return;
+      s.status = 'ok'; s.erro = ''; s.pedidos = r.pedidos; s.desligado = !!r.desligado; terminar();
+    }).catch(function (e) {
+      if (vez !== s.vez) return;
+      s.status = 'falhou'; s.erro = e.message; terminar();
+    });
+  }
+  /** Enquanto há pedido esperando, a situação é lida de novo sozinha: depressa até o sistema de ligação confirmar. */
+  function esperarSeparacao() {
+    var s = viagens.separacao;
+    clearTimeout(s.espera);
+    if (s.data !== viagens.dia || viagens.dia < hojeISO()) return;
+    var tem = function (x) { return Object.keys(s.pedidos).some(function (n) { return s.pedidos[n].situacao === x; }); };
+    var prazo = tem('enviado') ? 15000 : tem('na tela') ? 60000 : 0;
+    if (prazo) s.espera = setTimeout(function () {
+      if (!naViagens() || viagens.tela !== 'dia') return;
+      if (document.hidden) esperarSeparacao(); else carregarSeparacao();
+    }, prazo);
+  }
+  function painelDaSeparacao(dia) {
+    var s = viagens.separacao, passou = viagens.dia < hojeISO();
+    var semEnvio = passou ? ' Data que já passou não pode ser enviada: para enviar, mude a data dos pedidos.' : '';
+    if (s.data !== viagens.dia || s.desligado) return passou ? h('p', { 'class': 'nota aviso painel-separacao', texto: semEnvio.trim() }) : null;
+    if (s.status === 'carregando') return h('p', { 'class': 'nota painel-separacao', role: 'status', texto: 'Vendo o que já foi para a separação…' });
+    if (s.status === 'falhou') return h('div', { 'class': 'nota erro painel-separacao', role: 'alert' }, ['Não consegui ver a situação da separação. ' + frase(s.erro) + ' ', botao('Tentar de novo', carregarSeparacao)]);
+    var numeros = {};
+    linhasDoDia(dia).forEach(function (l) { var n = numeroDoPedido(l); if (/^\d{5,}$/.test(n)) numeros[n] = true; });
+    var doDia = Object.keys(numeros), enviados = doDia.filter(function (n) { return s.pedidos[n]; });
+    if (!doDia.length) return null;
+    if (!enviados.length) return h('p', { 'class': 'nota aviso painel-separacao', role: 'status', texto: 'Nenhum pedido deste dia foi enviado para a separação.' + semEnvio });
+    var quantos = function (lista) { return enviados.filter(function (n) { return lista.indexOf(s.pedidos[n].situacao) >= 0; }).length; };
+    var ultimo = enviados.map(function (n) { return s.pedidos[n]; }).sort(function (a, b) { return quandoOrdenavel(a.enviadoEm) < quandoOrdenavel(b.enviadoEm) ? 1 : -1; })[0];
+    var semResposta = quantos(['enviado']);
+    var partes = [[quantos(['na tela']), 'na tela do sistema de ligação'], [quantos(['liberado', 'na separação']), 'liberado ou em separação', 'liberados ou em separação'],
+      [quantos(['conferir no Santri', 'não apareceu na Gerar Ordem']), 'para conferir no Santri'], [quantos(['tirado da tela']), 'tirado da tela', 'tirados da tela'],
+      [semResposta, passou ? 'sem retorno' : 'sem confirmação'], [doDia.length - enviados.length, 'não enviado', 'não enviados']]
+      .filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + (x[0] > 1 && x[2] ? x[2] : x[1]); });
+    return h('div', { 'class': 'nota painel-separacao ' + (semResposta || enviados.length < doDia.length ? 'aviso' : 'ok'), role: 'status' }, [
+      h('strong', { texto: 'Separação: ' + enviados.length + ' de ' + doDia.length + ' pedidos do dia enviados. ' }),
+      partes.join(' · ') + '. Último envio em ' + ultimo.enviadoEm.slice(0, 16) + ' por ' + ultimo.enviadoPor + '.',
+      semResposta && !passou ? h('div', { texto: 'O sistema de ligação confirma em até um minuto. Se passar disso, veja se ele está aberto e atualizado no computador do bot.' }) : null,
+      passou ? h('div', { texto: semEnvio.trim() }) : null
+    ]);
+  }
+  /** "04/12/2026 10:05:00" em forma que se compara. */
+  function quandoOrdenavel(t) { return String(t).slice(6, 10) + String(t).slice(3, 5) + String(t).slice(0, 2) + String(t).slice(10); }
+  function enviarParaSeparacao(linhas) {
+    if (viagens.gravando) return;
+    var data = viagens.dia;
+    viagens.gravando = true; viagens.aviso = null; redesenharViagens();
+    var terminar = function (tom, texto) {
+      viagens.gravando = false;
+      if (viagens.dia === data) viagens.aviso = { tom: tom, texto: texto };
+      $('anuncio').textContent = texto;
+      redesenharViagens();
+      window.scrollTo(0, 0);
+    };
+    servidor('lancViagensSeparacao', [{ idEnvio: novoId(), data: data, linhas: linhas.map(paraEnviar) }]).then(function (r) {
+      if (!r.ok) { terminar('erro', r.problemas.join(' ')); return; }
+      var fora = r.fora.length ? ' Ficaram de fora, sem número de pedido válido: ' + r.fora.map(function (f) { return 'linha ' + f.linha + (f.pedido ? ' (' + f.pedido + ')' : ''); }).join(', ') + '.' : '';
+      terminar('ok', quantidade(r.enviados, 'pedido', 'pedidos') + ' de ' + dataBR(data) + (r.enviados === 1 ? ' enviado' : ' enviados') + ' para a separação. A situação aparece em cada pedido; a confirmação do sistema de ligação chega em até um minuto.' + fora);
+      carregarSeparacao();
+    }).catch(function (e) { terminar('erro', 'Não sei se o envio chegou. ' + frase(e.message) + ' Pode enviar de novo: o sistema de ligação não repete pedido.'); });
+  }
+  function paraEnviar(l) { return { linha: l.linha, pedido: l.pedido, peso: l.peso, local: l.local, placa: l.placa || '' }; }
+  function gravarMarcados(funcao, envio, sucesso, duvida) {
+    if (viagens.gravando) return;
+    viagens.gravando = true; viagens.aviso = null; redesenharViagens();
+    servidor(funcao, [envio]).then(function (r) {
+      viagens.gravando = false; viagens.tirar = false;
+      if (!r.ok) { viagens.aviso = { tom: 'erro', texto: r.problemas.join(' ') }; redesenharViagens(); return; }
+      viagens.marcados = {}; viagens.para = ''; viagens.placaAlvo = '';
+      viagens.aviso = { tom: 'ok', texto: sucesso(r) };
+      carregarViagens(viagens.mes);
+    }).catch(function (e) {
+      viagens.gravando = false; viagens.aviso = { tom: 'erro', texto: duvida + ' Atualize e confira. ' + frase(e.message) }; redesenharViagens();
+    });
+  }
+  function gravarPlaca(marcadas, placa) {
+    gravarMarcados('lancViagensPlaca', { data: viagens.dia, placa: placa, linhas: marcadas.map(paraEnviar) },
+      function (r) { return quantidade(r.mudadas, 'pedido', 'pedidos') + (placa ? ' na placa ' + r.placa + '.' : ' sem placa, de volta ao que falta gerar.'); }, 'Não sei se a placa foi gravada.');
+  }
+  function mudarDataDosMarcados(marcadas) {
+    var para = viagens.para;
+    gravarMarcados('lancViagensMudarData', { de: viagens.dia, para: para, linhas: marcadas.map(paraEnviar) },
+      function (r) { return quantidade(r.mudadas, 'pedido passou', 'pedidos passaram') + ' para ' + dataBR(para) + '.'; }, 'Não sei se a data foi mudada.');
+  }
+
+  // ── pedido novo: uma janela com os campos na ordem das colunas da planilha ──
+  function fecharPedidoNovo() {
+    viagens.novo = null; mostrarModalDoPedido();
+    var b = document.querySelector('[data-foco=novoPedidoDoDia]'); if (b) b.focus({ preventScroll: true });
+  }
+  /** Abre, atualiza ou fecha a janela conforme `viagens.novo`. Fica fora do conteúdo para não ser apagada nos redesenhos. */
+  function mostrarModalDoPedido() {
+    var janela = $('modalPedido'), mostrar = !!viagens.novo && !!viagens.dados && naViagens() && viagens.tela === 'dia';
+    if (!mostrar) { if (janela) { janela.close(); janela.remove(); } return; }
+    var nova = !janela;
+    if (nova) {
+      janela = h('dialog', { id: 'modalPedido', 'class': 'lf modal-pedido', 'aria-labelledby': 'tituloDoPedido' });
+      janela.addEventListener('cancel', function (e) { e.preventDefault(); if (!viagens.gravando) fecharPedidoNovo(); });
+      document.body.appendChild(janela);
+    }
+    mantendoFoco([janela], function () { janela.textContent = ''; janela.appendChild(formularioDoPedido(viagens.dados)); }, 'tituloDoPedido');
+    if (nova) { janela.showModal(); focarNoPedido(); }
+  }
+  function focarNoPedido() { var c = $('vNovoPedido'); if (c) c.focus(); }
+  function formularioDoPedido(d) {
+    var n = viagens.novo;
+    function controle(rotulo, el, foco, ajuda) {
+      el.setAttribute('data-foco', foco); el.id = foco;
+      return h('div', { 'class': 'campo' }, [h('label', { 'for': foco, texto: rotulo }), el, ajuda ? h('small', { 'class': 'meta', texto: ajuda }) : null]);
+    }
+    function entradaDe(chave, attrs, aoDigitar) {
+      var el = h('input', attrs);
+      el.value = n[chave];
+      el.addEventListener('input', function () { n[chave] = el.value; n.confirmar = ''; if (aoDigitar) aoDigitar(el.value); });
+      return el;
+    }
+    function caixaDe(chave, rotulo, foco) {
+      var el = h('input', { type: 'checkbox', id: foco, 'data-foco': foco });
+      el.checked = n[chave];
+      el.addEventListener('change', function () { n[chave] = el.checked; });
+      return h('div', { 'class': 'campo' }, [h('span', { 'class': 'rotulo', texto: rotulo }), h('label', { 'class': 'marcavel', 'for': foco }, [el, h('span', { texto: 'Marcar' })])]);
+    }
+    var guia = h('p', { 'class': 'meta', role: 'status', texto: n.doBot });
+    var data = entradaDe('data', { type: 'date' });
+    var peso = entradaDe('peso', { type: 'text', inputmode: 'decimal', autocomplete: 'off' });
+    var pedido = entradaDe('pedido', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '9' }, function (v) {
+      var numero = v.replace(/[.\s]/g, '');
+      n.doBot = guia.textContent = '';
+      if (numero.length !== R.DIGITOS.pedido || !/^\d+$/.test(numero)) return;
+      servidor('lancPedidoNaLista', [Number(numero)]).then(function (r) {
+        if (viagens.novo !== n || n.pedido.replace(/[.\s]/g, '') !== numero || !r.ok || !r.encontrado) return;
+        n.doBot = 'Pedido na lista do bot' + (r.peso > 0 ? ': ' + kg(r.peso) : ', sem peso') + (r.data ? ' · entrega em ' + dataBR(r.data) : '') + (r.rota ? ' · rota ' + r.rota : '');
+        var onde = $('guiaDoPedido'); if (onde) onde.textContent = n.doBot;
+        if (r.peso > 0 && !n.peso) { n.peso = r.peso.toLocaleString('pt-BR'); var campoDoPeso = $('vNovoPeso'); if (campoDoPeso) campoDoPeso.value = n.peso; }
+      }).catch(function () {});   // a lista do bot é só ajuda
+    });
+    guia.id = 'guiaDoPedido';
+    var placa = h('select', { onchange: function () { n.placa = placa.value; n.confirmar = ''; } }, [h('option', { value: '', texto: 'Sem placa (a gerar)' })].concat(d.veiculos.map(function (v) { return h('option', { value: v.placa, texto: v.placa + (v.tipo ? ' · ' + v.tipo : '') }); })));
+    placa.value = n.placa;
+    var local = entradaDe('local', { type: 'text', list: 'destinosDeViagem', autocomplete: 'off', placeholder: 'Ex.: POSSE-GO' });
+    var obs = entradaDe('obs', { type: 'text', autocomplete: 'off', maxlength: '120', placeholder: 'Ex.: TUBO' });
+    var frete = entradaDe('frete', { type: 'text', autocomplete: 'off', maxlength: '200' });
+    var salvar = h('button', { type: 'submit', 'class': 'btn primario', 'data-foco': 'salvarPedido', texto: viagens.gravando ? 'Salvando…' : n.confirmar ? 'Adicionar mesmo assim' : 'Adicionar na planilha' });
+    var fechar = botaoDeViagens('Fechar', fecharPedidoNovo, 'fecharPedido', '', 'leve');
+    salvar.disabled = fechar.disabled = viagens.gravando;
+    return h('form', { 'class': 'form-viagem', novalidate: '', onsubmit: function (e) { e.preventDefault(); salvarPedidoDoDia(); } }, [
+      h('h2', { id: 'tituloDoPedido', tabindex: '-1', texto: 'Pedido novo no cronograma' }),
+      n.salvo ? h('div', { 'class': 'nota ok', role: 'status', texto: n.salvo }) : null,
+      h('div', { 'class': 'campos' }, [
+        controle('Data', data, 'vNovaData'),
+        controle('Pedidos da Viagem', pedido, 'vNovoPedido'),
+        controle('Peso (kg)', peso, 'vNovoPeso'),
+        controle('Placa' + (d.tituloDaPlaca ? ' (coluna ' + d.tituloDaPlaca + ')' : ''), placa, 'vNovaPlaca', 'Com placa, o pedido já entra como entregue.'),
+        controle('Local', local, 'vNovoLocal'),
+        controle('Pedagio/Lancher', obs, 'vNovaObs'),
+        caixaDe('retorno', 'Retorno', 'vNovoRetorno'),
+        controle('Frete do pedido', frete, 'vNovoFrete')
+      ]),
+      h('datalist', { id: 'destinosDeViagem' }, d.locais.map(function (x) { return h('option', { value: x }); })),
+      guia,
+      n.problemas.length ? h('div', { 'class': 'nota erro', role: 'alert', texto: n.problemas.join(' ') }) : null,
+      n.confirmar ? h('div', { 'class': 'nota aviso', role: 'alert', texto: n.confirmar }) : null,
+      h('div', { 'class': 'acoes-modal' }, [fechar, salvar])
+    ]);
+  }
+  function salvarPedidoDoDia() {
+    var n = viagens.novo;
+    if (!n || viagens.gravando) return;
+    var envio = { data: n.data, pedido: n.pedido, peso: R.lerNumero(n.peso), local: n.local, placa: n.placa, obs: n.obs, retorno: n.retorno, frete: n.frete, confirmado: !!n.confirmar };
+    viagens.gravando = true; viagens.aviso = null; n.problemas = []; n.salvo = ''; redesenharViagens();
+    servidor('lancViagensAdicionar', [envio]).then(function (r) {
+      viagens.gravando = false;
+      if (!r.ok) { n.problemas = r.problemas; n.confirmar = r.confirmar || ''; redesenharViagens(); return; }
+      var texto = 'Pedido ' + envio.pedido + ' adicionado em ' + dataBR(envio.data) + ' (linha ' + r.linha + ' da planilha).';
+      viagens.aviso = { tom: 'ok', texto: texto };
+      // a janela continua aberta para o próximo, com a mesma data, destino e placa
+      if (viagens.novo === n) viagens.novo = Object.assign({ data: viagens.dia, pedido: '', peso: '', local: '', placa: '', obs: '', retorno: false, frete: '', problemas: [], confirmar: '', doBot: '' }, { data: n.data, local: n.local, placa: n.placa, salvo: texto });
+      carregarViagens(viagens.mes);
+      focarNoPedido();
+    }).catch(function (e) {
+      viagens.gravando = false; n.problemas = ['Não consegui confirmar. ' + frase(e.message) + ' Pode tentar de novo: o pedido não entra duas vezes no mesmo dia.']; redesenharViagens();
+    });
+  }
+  function conferirNaPlanilha(d) {
+    if (!d.pesosErrados.length && !d.totalDatasErradas && !d.repetidos) return null;
+    var blocos = [];
+    if (d.pesosErrados.length) blocos.push(recolhivel({ titulo: 'Peso que não pode estar certo', apoio: 'neste mês; fica fora das somas', chave: 'pesosErrados', quantidade: d.pesosErrados.length },
+      [h('ul', { 'class': 'lista' }, d.pesosErrados.map(function (x) { return h('li', { texto: 'Linha ' + x.linha + ' · ' + dataBR(x.data) + ' · pedido ' + (x.pedido || 'sem número') + ' · peso ' + x.peso }); }))]));
+    if (d.totalDatasErradas) blocos.push(recolhivel({ titulo: 'Data vazia ou inválida', apoio: 'na aba toda; não aparece no calendário', chave: 'datasErradas', quantidade: d.totalDatasErradas },
+      [h('ul', { 'class': 'lista' }, d.datasErradas.map(function (x) { return h('li', { texto: 'Linha ' + x.linha + ' · ' + (x.data ? 'data "' + x.data + '"' : 'sem data') + ' · pedido ' + (x.pedido || 'sem número') }); })),
+        d.totalDatasErradas > d.datasErradas.length ? h('p', { 'class': 'meta', texto: 'Aparecem as ' + d.datasErradas.length + ' mais de baixo na aba.' }) : null]));
+    if (d.repetidos) blocos.push(h('p', { 'class': 'meta', texto: quantidade(d.repetidos, 'linha deste mês tem', 'linhas deste mês têm') + ' um pedido que também está em outra linha. Abra o dia para ver onde.' }));
+    return h('section', { 'class': 'caixa conferir' }, [h('h2', { texto: 'Conferir na planilha' })].concat(blocos));
+  }
+
+</script>

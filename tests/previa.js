@@ -95,8 +95,10 @@ window.google = { script: { run: (function () {
 const contaDe = (url) => { const c = new URL(url, 'http://x').searchParams.get('conta'); return c === null ? COMUM : c; };
 const ler = (nome) => fs.readFileSync(path.join(__dirname, '..', nome + '.html'), 'utf8');
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+ctx.incluir_ = ler;   // no servidor de verdade quem lê os arquivos é o HtmlService
 /** A página como o doGet a monta, com a ponte no lugar de google.script.run. */
 const pagina = (conta) => ler('LancarFrete')
+  .replace(/<\?!=\s*incluirScript_\('(\w+)'\);?\s*\?>/g, (m, nome) => ctx.incluirScript_(nome))
   .replace(/<\?!=\s*incluir_\('(\w+)'\);?\s*\?>/g, (m, nome) => ler(nome))
   .replace('<?!= regras ?>', () => '(' + ctx.criarRegrasLancamento_.toString() + ')(' + json(ctx.configRegrasLancamento_()) + ')')
   .replace('<?!= sessao ?>', () => json({ conta, versao: ctx.CONFIG.VERSAO, nomeApp: ctx.CONFIG.NOME_APP, urlApp: '', provisorio: ctx.CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: ctx.CONFIG.LANCAMENTO.NOME_FROTA, relatorio: ctx.podeVerRelatorio_(conta), programacao: ctx.CONFIG.PROGRAMACAO, viagens: ctx.CONFIG.VIAGENS.NA_TELA }))

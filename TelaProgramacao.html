@@ -1,0 +1,766 @@
+<script>
+  // ── programação: as viagens da data do topo ──
+  var prog = { dados: null, status: 'carregando', erro: '', vez: 0, form: null, envios: [] };
+  function naProgramacao() { return estado.passo === 1 && !estado.edicao && estado.aba === 'programacao' && !rascunhoPendente; }
+  var PRAZOS = ['d', 'd1', 'd3'];
+  /** Em branco = 0; o que não for um número inteiro devolve null. */
+  function inteiroDe(v) { var t = String(v === undefined || v === null ? '' : v).trim(); return !t ? 0 : /^\d+$/.test(t) ? Number(t) : null; }
+  /** As quantidades que valem: as digitadas ou, sem correção à mão, as calculadas. */
+  function quantidadesDe(p, auto) {
+    var a = p.manual || !auto ? p : typeof auto === 'function' ? auto() : auto;
+    return { d: inteiroDe(a.d) || 0, d1: inteiroDe(a.d1) || 0, d3: inteiroDe(a.d3) || 0 };
+  }
+  function textoDosPrazos(q) { return 'D ' + q.d + ' · D1 ' + q.d1 + ' · D3 ' + q.d3; }
+  function problemasDaProgramacao(p) {
+    var l = [];
+    if (!p.rota) l.push({ campo: 'rota', texto: 'Escolha a rota.' });
+    if (!p.manual) return l;
+    var ruins = PRAZOS.filter(function (k) { return inteiroDe(p[k]) === null; });
+    ruins.forEach(function (k) { l.push({ campo: 'entregas_' + k, texto: 'Use um número inteiro.' }); });
+    var q = quantidadesDe(p), total = q.d + q.d1 + q.d3;
+    if (!ruins.length && (total < 1 || total > SESSAO.programacao.MAX_ENTREGAS)) l.push({ campo: 'entregas_d3', texto: 'O total deve ficar de 1 a ' + SESSAO.programacao.MAX_ENTREGAS + '.' });
+    return l;
+  }
+
+  // ── divisão automática dos pedidos do lançamento ──
+  var naLista = {};   // pedido → {status, r, em}: o bot de ligações conhece o pedido?
+  /** Consulta a lista de pedidos enviada pelo bot. Um "não achei" é perguntado de novo depois de 1 minuto: o bot envia de 5 em 5. */
+  function conferirNaLista(n) {
+    var x = naLista[n];
+    if (x && (x.status === 'carregando' || (x.status === 'ok' && (x.r.encontrado || Date.now() - x.em < 60000)) || (x.status === 'falhou' && Date.now() - x.em < 30000))) return x;
+    var novo = { status: 'carregando', r: x && x.r, em: x ? x.em : 0 };
+    naLista[n] = novo;
+    servidor('lancPedidoNaLista', [n]).then(function (r) { novo.status = r.ok ? 'ok' : 'falhou'; novo.r = r; novo.em = Date.now(); atualizar(); })
+      .catch(function () { novo.status = 'falhou'; novo.em = Date.now(); atualizar(); });
+    return novo;
+  }
+  var DATA_CURTA = function (t) {
+    t = String(t || '');
+    var a = /^(\d{4})-(\d{2})-(\d{2})/.exec(t), b = /^(\d{2})\/(\d{2})\/\d{4}/.exec(t);
+    return a ? a[3] + '/' + a[2] : b ? b[1] + '/' + b[2] : t;
+  };
+  /** {tom, texto} do que dizer sobre um pedido; null enquanto não há o que dizer. */
+  function textoNaLista(n, novo) {
+    var x = conferirNaLista(n), r = x.r;
+    if (x.status === 'carregando' && !(r && r.ok)) return { tom: 'meta', texto: 'Conferindo se o pedido está na lista…' };
+    if (x.status === 'falhou' || !r || !r.ok) return { tom: 'meta', texto: 'Não consegui conferir a lista de pedidos agora.' };
+    if (r.indisponivel) return { tom: 'meta', texto: 'Não consegui abrir a lista de pedidos do bot agora.' };
+    if (novo && r.encontrado && r.rota) {   // pedido que ainda vai ser adicionado, de rota diferente da maioria dos já adicionados
+      var maioria = prazosDoLancamento().rota;
+      if (maioria && maioria !== r.rota) return { tom: 'aviso', texto: 'Atenção: este pedido é da rota ' + r.rota + ' e os já adicionados são da rota ' + maioria + '. Confira antes de adicionar.' };
+    }
+    if (r.encontrado) return { tom: 'ok', texto: 'Está na lista de pedidos' + (r.prazo ? ' · prazo ' + r.prazo : '') + (r.data ? ' · entrega ' + DATA_CURTA(r.data) : '') + (r.peso > 0 ? ' · peso ' + kg(r.peso) : '') + (r.rota ? ' · rota ' + r.rota : '') + '.' };
+    return { tom: 'aviso', texto: 'Não está na lista de pedidos do bot. Confira o número. Se estiver certo, conta como 1 entrega D3.' };
+  }
+  var prazosConsultados = {};   // pedidos → {status, r}
+  /** Enquanto a resposta não chega (ou se falhar), cada pedido conta como uma entrega D3. */
+  function prazosDoLancamento() {
+    var pedidos = estado.itens.map(function (i) { return i.pedido; }).filter(function (p, i, l) { return l.indexOf(p) === i; }).sort();
+    var provisorio = { d: 0, d1: 0, d3: pedidos.length, faltando: [], status: 'ok' };
+    if (!pedidos.length) return provisorio;
+    var chave = pedidos.join(','), x = prazosConsultados[chave];
+    if (!x) {
+      x = prazosConsultados[chave] = { status: 'carregando' };
+      servidor('lancPrazos', [pedidos]).then(function (r) { x.status = 'ok'; x.r = r; atualizar(); })
+        .catch(function () { x.status = 'falhou'; atualizar(); });
+    }
+    return x.r ? Object.assign({ status: 'ok' }, x.r) : Object.assign(provisorio, { status: x.status });
+  }
+  function avisoDasEntregas(p, auto) {
+    if (!auto) return '';
+    if (p.manual) return 'Corrigido à mão. Pelo cálculo: ' + textoDosPrazos(auto) + '.';
+    var rotas = textoDasRotas(p, auto);
+    if (auto.status === 'carregando') return 'Consultando os dados dos pedidos…';
+    if (auto.status === 'falhou' || auto.indisponivel) return 'Sem os dados do bot de ligações: cada pedido está contando como uma entrega D3. Confira.';
+    if (auto.faltando && auto.faltando.length) return 'O bot não tem ' + (auto.faltando.length === 1 ? 'o pedido ' + milhar(auto.faltando[0]) + ': ele conta' : 'os pedidos ' + auto.faltando.map(milhar).join(', ') + ': cada um conta') + ' como uma entrega D3. Confira.' + rotas;
+    return 'Calculado pelos pedidos: mesmo cliente e endereço é uma entrega.' + rotas;
+  }
+  /** Aviso quando os pedidos são de rotas diferentes, ou a rota escolhida não é a da maioria. */
+  function textoDasRotas(p, auto) {
+    var c = auto.rotas || {}, nomes = Object.keys(c);
+    if (nomes.length > 1) return ' Atenção: pedidos de rotas diferentes (' + nomes.map(function (r) { return c[r] + ' ' + r; }).join(', ') + '). A rota é a da maioria.';
+    if (nomes.length === 1 && p.rota && p.rota !== nomes[0]) return ' Atenção: os pedidos são da rota ' + nomes[0] + ' e a escolhida é ' + p.rota + '.';
+    return '';
+  }
+  /** Escreve o calculado nos campos (sem apagar o que a pessoa corrigiu), o total e o aviso. */
+  function atualizarEntregas(raiz, p, obterAuto) {
+    var auto = obterAuto ? obterAuto() : null;
+    var q = quantidadesDe(p, auto);
+    // a rota que o bot trouxe preenche o campo, se a pessoa ainda não escolheu (ou se era só a sugestão da última rota do carro)
+    if (auto && auto.rota && !p.rotaMexida && (!p.rota || p.rotaSugerida) && p.rota !== auto.rota) {
+      p.rota = auto.rota; p.rotaSugerida = true;   // segue a maioria dos pedidos até a pessoa escolher
+      var sel = raiz.querySelector('[data-campo="rota"]'); if (sel) sel.value = auto.rota;
+    }
+    if (auto && !p.manual) PRAZOS.forEach(function (k) { var el = raiz.querySelector('[data-campo="entregas_' + k + '"]'); if (el) el.value = String(auto[k]); });
+    var total = raiz.querySelector('[data-parte="totalEntregas"]');
+    if (!total) return;
+    total.textContent = String(q.d + q.d1 + q.d3);
+    raiz.querySelector('[data-parte="avisoEntregas"]').textContent = avisoDasEntregas(p, auto);
+    var voltar = raiz.querySelector('[data-parte="voltarAoCalculo"]');
+    if (voltar) voltar.hidden = !p.manual;
+  }
+  function camposDaProgramacao(obj, obterAuto) {
+    var inicial = quantidadesDe(obj, obterAuto ? obterAuto() : null);
+    var quantidades = PRAZOS.map(function (k) {
+      var caixa = {};
+      caixa[k] = obj.manual ? String(obj[k]) : obterAuto ? String(inicial[k]) : '';
+      var el = entrada(caixa, k, { inputmode: 'numeric', maxlength: 3, placeholder: '0' }, function () {
+        // a primeira correção parte do que estava calculado nos outros dois
+        if (!obj.manual) { var a = quantidadesDe(obj, obterAuto ? obterAuto() : null); PRAZOS.forEach(function (o) { obj[o] = String(a[o]); }); obj.manual = true; }
+        obj[k] = caixa[k];
+      });
+      return campo('Entregas ' + k.toUpperCase(), el, 'entregas_' + k, false);
+    });
+    var voltar = obterAuto ? botao('Usar o calculado', function () { obj.manual = false; PRAZOS.forEach(function (k) { obj[k] = ''; }); atualizar(); }, 'leve pequeno mt-2') : null;
+    if (voltar) { voltar.setAttribute('data-parte', 'voltarAoCalculo'); voltar.hidden = !obj.manual; }
+    return h('div', {}, [
+      h('div', { 'class': 'campos' }, [campo('Rota', escolha(obj, 'rota', pares(SESSAO.programacao.ROTAS), 'Escolha…', function () { obj.rotaMexida = true; obj.rotaSugerida = false; }), 'rota', true)].concat(quantidades, [
+        h('div', { 'class': 'entregas-total' }, [h('span', { 'class': 'rotulo-campo', texto: 'Total de entregas' }), h('strong', { 'class': 'num', 'data-parte': 'totalEntregas', texto: String(inicial.d + inicial.d1 + inicial.d3) })])
+      ])),
+      h('p', { 'class': 'meta', 'data-parte': 'avisoEntregas', role: 'status', texto: avisoDasEntregas(obj, obterAuto ? obterAuto() : null) }),
+      voltar,
+      h('div', { 'class': 'campos' }, [campo('Observação (opcional)', entrada(obj, 'observacao', { maxlength: 200, placeholder: 'Ex.: 7 nf' }), 'observacao', false, 'larga')])
+    ]);
+  }
+  function redesenharProgramacao() { if (naProgramacao() && $('programacao')) mantendoFoco([$('programacao')], montarProgramacao); }
+  // ── separação no armazém (aba STATUS do bot): consulta própria, a Programação não espera por ela ──
+  var statusSep = { vez: 0, data: '', status: '', r: null, aberto: false, hora: '', ultimo: '' };
+  var capac = { vez: 0, data: '', marca: '', r: null, falhou: false, aberto: false, carregando: false, hora: '' };
+  // "produtos": as colunas da STATUS que contam linhas de produto daquela etapa
+  var GRUPOS_SEPARACAO = [
+    { nome: 'Separação', itens: [['Aguardando separação', 'Aguardando'], ['Em separação', 'Em separação']], produtos: ['aguardandoSeparacao', 'emSeparacao'] },
+    { nome: 'Conferência', itens: [['Aguardando conferência', 'Aguardando'], ['Em conferência', 'Em conferência']], produtos: ['aguardandoConferencia', 'emConferencia'] },
+    { nome: 'Pronto para gerar', itens: [['Pronto para gerar', '']], produtos: ['prontoParaGerar'] },
+    { nome: 'Já gerado', itens: [['Já gerado', '']], produtos: [] }
+  ];
+  function carregarStatusSep(data) {
+    var vez = ++statusSep.vez;
+    if (statusSep.data !== data) { statusSep.data = data; statusSep.r = null; statusSep.hora = ''; }
+    statusSep.status = 'carregando';
+    var pronto = function (status, r) {
+      if (vez !== statusSep.vez) return;
+      var antes = statusSep.r;
+      var igual = status === statusSep.ultimo && r && statusSep.r && JSON.stringify(r) === JSON.stringify(statusSep.r);
+      statusSep.status = statusSep.ultimo = status; if (r) { statusSep.r = r; statusSep.hora = new Date().toLocaleTimeString('pt-BR'); }
+      // nada mudou na planilha: troca só a hora, sem redesenhar a tela debaixo de quem está lendo
+      // o status mudou: o Resumo do dia e a faixa do topo são relidos em segundo plano, para baterem com o Estoque
+      if (!igual && r && antes) atualizarProgramacaoEmSilencio();
+      var marca = igual && document.querySelector('[data-parte="conferido"]');
+      if (marca) marca.textContent = conferidoAs();
+      else if (!prog.form) redesenharProgramacao();
+    };
+    servidor('lancSeparacaoStatus', [data]).then(function (r) { pronto('ok', r); }).catch(function () { pronto('falhou'); });
+  }
+  function atualizarProgramacaoEmSilencio() {
+    if (prog.status === 'carregando') return;
+    var vez = prog.vez, data = dataRota;
+    servidor('lancProgramacao', [data]).then(function (r) {
+      if (vez !== prog.vez || data !== dataRota) return;
+      prog.dados = r; prog.status = 'ok';
+      if (r.painel !== undefined) { painelDoTopo[r.data] = r.painel; if (r.data === dataDoTopo) mostrarPendentes(); }
+      if (!prog.form) redesenharProgramacao();
+    }).catch(function () { /* fica o que está na tela; o botão Atualizar mostra o erro */ });
+  }
+  // a planilha não avisa a tela: o Estoque confere sozinho a cada 1 min e quando se volta para a aba
+  function conferirStatusSep() { if (naProgramacao() && !document.hidden && statusSep.status !== 'carregando') carregarStatusSep(dataRota); }
+  setInterval(conferirStatusSep, 60000);
+  document.addEventListener('visibilitychange', conferirStatusSep);
+  function conferidoAs() { return statusSep.hora ? 'Conferido na planilha às ' + statusSep.hora + '.' : ''; }
+  function painelDaSeparacaoDoDia() {
+    var r = statusSep.data === dataRota ? statusSep.r : null;
+    var caixa = function (filhos) { return h('section', { 'class': 'caixa painel-dia sep-dia', 'aria-label': 'Estoque' }, [h('h2', { texto: 'Estoque' })].concat(filhos)); };
+    var nota = function (texto, classe) { return h('p', { 'class': classe || 'meta', role: 'status', texto: texto }); };
+    var falhou = statusSep.status === 'falhou' ? nota('Não consegui atualizar o status da separação. Toque em Atualizar.', 'nota aviso') : null;
+    if (!r) return caixa([falhou || nota('Buscando o status da separação…')]);
+    if (r.estado === 'desligado') return null;   // o aviso do bot já aparece no topo da Programação
+    if (r.estado === 'sem_aba') return caixa([falhou, nota('O bot ainda não enviou o status da separação.')]);
+    if (r.estado === 'erro') return caixa([nota('Não consegui ler o status da separação: ' + frase(r.motivo), 'nota aviso')]);
+    var foraDosValidos = r.fora.length ? quantidade(r.fora.length, 'pedido da leitura está fora dos válidos e não soma', 'pedidos da leitura estão fora dos válidos e não somam') : '';
+    var abertos = r.semConfirmacao ? quantidade(r.semConfirmacao, 'pedido aberto ou parcial, ainda sem confirmação, não conta', 'pedidos abertos ou parciais, ainda sem confirmação, não contam') + '.' : '';
+    if (!r.total && !r.semValidos) return caixa([falhou, nota('Nenhum pedido válido com entrega em ' + dataBR(r.data) + ' na lista do bot.' + (abertos ? ' ' + abertos : '') + (foraDosValidos ? ' ' + foraDosValidos + '.' : ''))]);
+    if (!r.lidos) return caixa([falhou, nota('Sem status para entregas em ' + dataBR(r.data) + '.' + (r.aba.de ? ' A leitura do bot tem entregas de ' + dataBR(r.aba.de) + ' a ' + dataBR(r.aba.ate) + '.' : '') + (r.data < hojeISO() ? ' Datas que já passaram saem da lista do bot.' : ''))]);
+    var por = {};
+    r.situacoes.forEach(function (s) { por[s.status] = s; });
+    var qtd = function (nome) { return por[nome] ? por[nome].pedidos : 0; };
+    var cartoes = GRUPOS_SEPARACAO.map(function (g) {
+      var n = 0, peso = 0;
+      g.itens.forEach(function (i) { n += qtd(i[0]); peso += por[i[0]] ? por[i[0]].peso : 0; });
+      var detalhe = g.itens.length > 1 ? g.itens.map(function (i) { return i[1] + ': ' + qtd(i[0]); }).join(' · ') : Math.round(n * 100 / (r.total || 1)) + '% dos válidos';
+      return h('div', { 'class': 'sep-cartao' + (g.nome === 'Já gerado' ? ' feito' : n ? ' falta' : '') }, [
+        h('small', { texto: g.nome }),
+        h('strong', { 'class': 'num', texto: String(n) }),
+        h('span', { 'class': 'meta num', texto: detalhe }),
+        h('span', { 'class': 'meta num', texto: ton(peso), title: kg(R.arred(peso)) }),
+        g.produtos.length ? h('span', { 'class': 'meta num', texto: quantidade(g.produtos.reduce(function (s, k) { return s + r.produtos[k]; }, 0), 'linha de produto', 'linhas de produto') }) : null
+      ]);
+    });
+    var fora = ['Outro', 'Sem leitura'].filter(qtd).map(function (nome) { return qtd(nome) + (nome === 'Outro' ? ' em outra situação' : ' sem leitura'); });
+    var quando = !r.lidoAte ? 'Sem a hora da leitura.' : r.lidoDe === r.lidoAte ? 'Leitura do Santri: ' + r.lidoAte + '.' : 'Leituras do Santri entre ' + r.lidoDe + ' e ' + r.lidoAte + '.';
+    var resumo = h('summary', { texto: 'Ver os pedidos por situação', 'data-foco': 'sepPedidos' });
+    var detalhes = h('details', {}, [resumo].concat(r.situacoes.map(function (s) {
+      return h('div', { 'class': 'sep-lista' }, [
+        h('h3', { texto: s.status + ' (' + s.pedidos + ')' }),
+        h('p', { 'class': 'num', texto: s.lista.map(function (x) { return x.pedido + (x.rota ? ' ' + x.rota : '') + (x.incompleta ? ' (grade incompleta)' : ''); }).join(' · ') })
+      ]);
+    })).concat(r.fora.length ? [h('div', { 'class': 'sep-lista' }, [h('h3', { texto: 'Fora dos válidos, não somam (' + r.fora.length + ')' }), h('p', { 'class': 'num', texto: r.fora.join(' · ') })])] : []));
+    detalhes.open = statusSep.aberto;
+    detalhes.addEventListener('toggle', function () { statusSep.aberto = detalhes.open; });
+    return caixa([
+      falhou,
+      h('p', { 'class': 'meta num', texto: quantidade(r.total, r.semValidos ? 'pedido' : 'pedido válido', r.semValidos ? 'pedidos' : 'pedidos válidos') + ' com entrega em ' + dataBR(r.data) + '. ' + quando }),
+      abertos ? h('p', { 'class': 'meta num', texto: abertos }) : null,
+      h('p', { 'class': 'meta num', 'data-parte': 'conferido', texto: conferidoAs() }),
+      r.semValidos ? nota('Não consegui ler a lista de pedidos válidos: os números incluem tudo o que está na leitura.', 'nota aviso') : null,
+      h('div', { 'class': 'sep-cartoes' }, cartoes),
+      fora.length ? h('p', { 'class': 'meta num', texto: 'Fora dos quadros: ' + fora.join(' · ') + '.' }) : null,
+      h('p', { 'class': 'meta num', texto: 'Cada pedido aparece num quadro só, na etapa mais atrasada; as linhas de produto mostram quanto há em cada etapa.' + (r.produtos.outrasCores ? ' Há ainda ' + quantidade(r.produtos.outrasCores, 'linha', 'linhas') + ' em outras cores.' : '') }),
+      foraDosValidos ? h('p', { 'class': 'meta num', texto: foraDosValidos + '.' }) : null,
+      r.outraData && r.outraData.length ? h('p', { 'class': 'meta num', texto: 'Na aba STATUS com outra data de entrega: ' + r.outraData.join(' · ') + '.' }) : null,
+      r.incompletas ? h('p', { 'class': 'aviso-viagem', texto: quantidade(r.incompletas, 'pedido com grade incompleta', 'pedidos com grade incompleta') + ': há produtos que o bot não conseguiu ver.' }) : null,
+      detalhes
+    ]);
+  }
+  // ── capacidade do dia: escala da casa + terceiros da data contra o que falta gerar ──
+  // relida quando a Programação é aberta ou atualizada, quando as entregas ou o pendente mudam, a cada 1 min e ao voltar para a aba
+  function marcaDaCapacidade(d) { return JSON.stringify([d.data, d.viagens.map(function (v) { return [v.manifesto, v.placa, v.peso]; }), d.painel ? d.painel.pendente : null]); }
+  function carregarCapacidade(data) {
+    var vez = ++capac.vez;
+    if (capac.data !== data) { capac.data = data; capac.r = null; capac.hora = ''; capac.falhou = false; }
+    capac.carregando = true; capac.desde = Date.now();
+    var pronto = function (r) {
+      if (vez !== capac.vez) return;
+      var igual = !!r && !capac.falhou && !!capac.r && JSON.stringify(r) === JSON.stringify(capac.r);
+      capac.carregando = false; capac.falhou = !r;
+      if (r) { capac.r = r; capac.hora = new Date().toLocaleTimeString('pt-BR'); }
+      // nada mudou nas planilhas: troca só a hora, sem redesenhar a tela debaixo de quem está lendo
+      var marca = igual && document.querySelector('[data-parte="cap-conferido"]');
+      if (marca) marca.textContent = capacidadeConferidaAs();
+      else if (!prog.form) redesenharProgramacao();
+      desenharQuemFalta();
+    };
+    servidor('lancCapacidade', [data]).then(pronto).catch(function () { pronto(null); });
+  }
+  function capacidadeConferidaAs() { return capac.hora ? 'Conferido nas planilhas às ' + capac.hora + '.' : ''; }
+  // a escala, os caminhões e a fila não avisam a tela
+  // uma leitura que não respondeu em 2 minutos não segura as próximas
+  function capacidadeLivre() { return !capac.carregando || Date.now() - (capac.desde || 0) > 120000; }
+  function conferirCapacidade() { if (naProgramacao() && !document.hidden && capacidadeLivre() && capac.data === dataRota) carregarCapacidade(dataRota); }
+  // a cada minuto (e ao voltar para a aba) relê também as entregas do dia, sem redesenhar se nada mudou:
+  // um manifesto novo muda a marca e relê a capacidade; sem mudança, a capacidade é conferida do mesmo jeito
+  function conferirProgramacao() {
+    if (!naProgramacao() || document.hidden || prog.form || prog.status !== 'ok' || !prog.dados || prog.dados.data !== dataRota) return;
+    if (prog.conferindo && Date.now() - prog.conferindo < 120000) return;
+    var vez = prog.vez, data = dataRota;
+    prog.conferindo = Date.now();
+    servidor('lancProgramacao', [data]).then(function (r) {
+      prog.conferindo = 0;
+      if (vez !== prog.vez || data !== dataRota || prog.form || !naProgramacao()) return;
+      if (r.painel !== undefined) { painelDoTopo[r.data] = r.painel; if (r.data === dataDoTopo) mostrarPendentes(); }
+      var mudou = JSON.stringify(r) !== JSON.stringify(prog.dados);
+      if (mudou) { prog.dados = r; redesenharProgramacao(); }
+      if (!mudou || capac.marca === marcaDaCapacidade(r)) conferirCapacidade();
+    }).catch(function () { prog.conferindo = 0; conferirCapacidade(); });
+  }
+  setInterval(conferirProgramacao, 60000);
+  document.addEventListener('visibilitychange', conferirProgramacao);
+  function tiposDe(s) { return s.tipos.map(function (t) { return t.n + ' ' + t.tipo; }).join(', '); }
+  function paletes(n) { return quantidade(n, 'palete', 'paletes'); }
+  function resumoDosVeiculos(s) {
+    if (!s.veiculos) return 'nenhum';
+    return tiposDe(s) + ' · ' + ton(s.peso) + (s.paletes ? ' · ' + paletes(s.paletes) : '');
+  }
+  function tabelaDaCasa(casa) {
+    var tipos = casa.map(function (v) { return v.tipo; }).filter(function (t, i, l) { return l.indexOf(t) === i; });
+    return h('div', { 'class': 'rolagem' }, [h('table', { 'aria-label': 'Frota da casa por tipo' }, [
+      h('thead', {}, [h('tr', {}, ['Tipo', 'Disponível', 'Indisponível'].map(function (t) { return h('th', { scope: 'col', texto: t }); }))]),
+      h('tbody', {}, tipos.map(function (tipo) {
+        var doTipo = casa.filter(function (v) { return v.tipo === tipo; }), motivos = {}, ordem = [];
+        doTipo.forEach(function (v) { if (v.motivo) { if (!motivos[v.motivo]) { motivos[v.motivo] = 0; ordem.push(v.motivo); } motivos[v.motivo]++; } });
+        var fora = ordem.reduce(function (n, m) { return n + motivos[m]; }, 0);
+        return h('tr', {}, [h('th', { scope: 'row', texto: tipo }), h('td', { 'class': 'num', texto: String(doTipo.length - fora) }),
+          h('td', { 'class': 'num', texto: fora ? ordem.map(function (m) { return motivos[m] + ' ' + m; }).join(', ') : '0' })]);
+      }))
+    ])]);
+  }
+  // ── retirar um terceiro da conta da data (não vem, não tem carga para ele…), sempre com o motivo ──
+  var MOTIVOS_RETIRADA = ['Não tem peso suficiente para este motorista', 'Motorista não está disponível', 'Outro'];
+  var retirada = null;   // {placa, onde: 'fila' | 'prog', motivo, outro, gravando, erro}
+  function redesenharRetirada() {
+    if (!retirada || retirada.onde === 'fila') { marcaFaltam = ''; mantendoFoco([$('faltam')], desenharQuemFalta); }
+    if ((!retirada || retirada.onde === 'prog') && !prog.form) redesenharProgramacao();
+  }
+  function focarNaRetirada(foco) { var el = document.querySelector('.retirada [data-foco="' + foco + '"]'); if (el) el.focus(); }
+  function aplicarCapacidade(r) {
+    capac.vez++; capac.carregando = false; capac.r = r; capac.falhou = false; capac.hora = new Date().toLocaleTimeString('pt-BR');
+  }
+  function botaoRetirar(v, onde) {
+    var b = botao('Retirar', function () {
+      retirada = { placa: v.placa, onde: onde, motivo: '', outro: '', gravando: false, erro: '' };
+      redesenharRetirada(); focarNaRetirada('motivo:0');
+    }, 'leve pequeno');
+    b.setAttribute('data-foco', 'retirar:' + v.placa);
+    return b;
+  }
+  function formDaRetirada(v, nome) {
+    var x = retirada, grupo = 'motivo-' + v.placa;
+    var opcoes = MOTIVOS_RETIRADA.map(function (m, i) {
+      var radio = h('input', { type: 'radio', name: grupo, value: m, 'data-foco': 'motivo:' + i });
+      radio.checked = x.motivo === m; radio.disabled = x.gravando;
+      radio.addEventListener('change', function () {
+        x.motivo = m; x.erro = '';
+        redesenharRetirada();
+        focarNaRetirada(m === 'Outro' ? 'motivo-outro' : 'motivo:' + i);
+      });
+      return h('label', {}, [radio, h('span', { texto: m })]);
+    });
+    var outro = null;
+    if (x.motivo === 'Outro') {
+      outro = h('input', { type: 'text', maxlength: '120', 'data-foco': 'motivo-outro', 'aria-label': 'Escreva o motivo', placeholder: 'Escreva o motivo', value: x.outro });
+      outro.disabled = x.gravando;
+      outro.addEventListener('input', function () { x.outro = outro.value; });
+      outro.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); confirmarRetirada(v); } });
+    }
+    var confirmar = botao(x.gravando ? 'Gravando…' : 'Retirar', function () { confirmarRetirada(v); }, 'primario pequeno');
+    confirmar.disabled = x.gravando; confirmar.setAttribute('data-foco', 'retirar-confirmar');
+    var cancelar = botao('Cancelar', function () { retirada = null; redesenharRetirada(); var b = document.querySelector('[data-foco="retirar:' + v.placa + '"]'); if (b) b.focus(); }, 'leve pequeno');
+    cancelar.disabled = x.gravando; cancelar.setAttribute('data-foco', 'retirar-cancelar');
+    return h('div', { 'class': 'retirada' }, [
+      h('fieldset', {}, [h('legend', { texto: 'Por que retirar ' + (nome || v.placa) + ' da conta de hoje?' })].concat(opcoes, [outro])),
+      x.erro ? h('p', { 'class': 'erro-retirada', role: 'alert', texto: x.erro }) : null,
+      h('div', { 'class': 'acoes' }, [confirmar, cancelar])
+    ]);
+  }
+  function confirmarRetirada(v) {
+    var x = retirada;
+    if (!x || x.gravando) return;
+    var motivo = x.motivo === 'Outro' ? x.outro.replace(/\s+/g, ' ').trim() : x.motivo;
+    if (!motivo) {
+      x.erro = x.motivo === 'Outro' ? 'Escreva o motivo.' : 'Escolha o motivo.';
+      redesenharRetirada(); focarNaRetirada(x.motivo === 'Outro' ? 'motivo-outro' : 'motivo:0');
+      return;
+    }
+    x.gravando = true; x.erro = ''; redesenharRetirada();
+    var falhou = function (texto) { if (retirada !== x) return; x.gravando = false; x.erro = texto; redesenharRetirada(); focarNaRetirada('retirar-confirmar'); };
+    servidor('lancCapacidadeNaoVem', [{ data: capac.data, placa: v.placa, naoVem: true, motivo: motivo }]).then(function (r) {
+      if (!r || r.ok === false) return falhou(r && r.problemas ? r.problemas[0] : 'Não gravou. Tente de novo.');
+      aplicarCapacidade(r);
+      if (retirada === x) retirada = null;
+      marcaFaltam = '';
+      mantendoFoco([$('faltam')], desenharQuemFalta);
+      if (!prog.form) redesenharProgramacao();
+    }).catch(function () { falhou('Não gravou. Tente de novo.'); });
+  }
+  /** Devolve à conta um terceiro retirado. */
+  function botaoDesfazer(v) {
+    var b = botao('Desfazer', function () {
+      b.disabled = true; b.textContent = 'Gravando…';
+      servidor('lancCapacidadeNaoVem', [{ data: capac.data, placa: v.placa, naoVem: false }]).then(function (r) {
+        if (!r || r.ok === false) { b.disabled = false; b.textContent = 'Não gravou. Tentar de novo'; return; }
+        aplicarCapacidade(r);
+        marcaFaltam = '';
+        mantendoFoco([$('faltam')], desenharQuemFalta);
+        if (!prog.form) redesenharProgramacao();
+      }).catch(function () { b.disabled = false; b.textContent = 'Não gravou. Tentar de novo'; });
+    }, 'leve pequeno');
+    b.setAttribute('data-foco', 'desfazer:' + v.placa);
+    return b;
+  }
+  function listaDaCapacidade(r) {
+    var item = function (v, situacao, acao) {
+      return h('li', { 'class': 'num cap-item' }, [h('span', { texto: [v.tipo, v.placa || 'sem placa', v.peso ? ton(v.peso) : 'sem capacidade', situacao].join(' · ') }), acao || null]);
+    };
+    var acao = function (v, naoVem) {
+      if (!naoVem) return botaoDesfazer(v);
+      return retirada && retirada.onde === 'prog' && retirada.placa === v.placa ? formDaRetirada(v, '') : botaoRetirar(v, 'prog');
+    };
+    return h('ul', {}, r.casa.map(function (v) { return item(v, 'casa · ' + (v.motivo || (v.comCarga ? 'disponível, já com entrega' : 'disponível'))); })
+      .concat(r.terceiros.map(function (v) {
+        var previsto = !v.comCarga && !v.veio;
+        return item(v, 'terceiro · ' + (v.comCarga ? 'já com manifesto' : v.veio ? 'na fila' : 'previsto'), previsto ? acao(v, true) : null);
+      }))
+      .concat((r.naoVem || []).map(function (v) { return item(v, 'terceiro · retirado: ' + (v.motivo || 'não vem hoje'), acao(v, false)); })));
+  }
+  function quadroDaCapacidade(titulo, valor, detalhes, classe) {
+    return h('div', { 'class': 'cap-quadro' + (classe ? ' ' + classe : '') }, [h('small', { texto: titulo }), h('strong', { 'class': 'num', texto: valor })]
+      .concat(detalhes.filter(Boolean).map(function (t) { return h('span', { 'class': 'num', texto: t }); })));
+  }
+  function textoDoSaldo(saldo) { return (saldo < 0 ? 'faltam ' : 'sobram ') + ton(Math.abs(saldo)); }
+  function painelDaCapacidade(d) {
+    var marca = marcaDaCapacidade(d);
+    if (capac.marca !== marca) {
+      // a leitura pedida junto com a Programação já vale para esta marca; depois, uma mudança nos manifestos relê
+      var jaPedida = capac.marca === '' && capac.data === d.data && (capac.carregando || !!capac.r);
+      capac.marca = marca;
+      if (!jaPedida) carregarCapacidade(d.data);
+    }
+    var r = capac.data === d.data ? capac.r : null;
+    var caixa = function (filhos) { return h('section', { 'class': 'caixa painel-dia cap-dia', 'aria-label': 'Capacidade do dia' }, [h('h2', { texto: 'Capacidade do dia' })].concat(filhos)); };
+    var nota = function (texto, classe) { return h('p', { 'class': classe || 'meta', role: 'status', texto: texto }); };
+    var falhou = capac.falhou ? nota('Não consegui atualizar a capacidade do dia. Toque em Atualizar.', 'nota aviso') : null;
+    if (!r) return caixa([falhou || nota('Calculando a capacidade…')]);
+    if (r.estado === 'desligado') return null;   // sem a escala configurada o quadro não aparece
+    if (r.estado === 'erro') return caixa([falhou, nota('Não consegui calcular a capacidade: ' + frase(r.motivo), 'nota aviso')]);
+    var p = r.projecao, a = r.agora, dem = r.demanda, doDia = r.escalaData === d.data, e = p.encaixe;
+    var cabem = function (x) { return x && dem.pedidos ? 'cabem ' + x.cabe.pedidos + ' de ' + dem.pedidos + ' pedidos' : ''; };
+    var uso = p.saldo !== null ? Math.min(100, Math.round(dem.peso * 100 / (p.livre.peso || 1))) : 0;
+    var quadros = h('div', { 'class': 'cap-quadros' }, [
+      quadroDaCapacidade(doDia ? 'Disponível no dia' : 'Disponível só com terceiros', ton(p.livre.peso), [paletes(p.livre.paletes) + ' · ' + quantidade(p.livre.veiculos, 'veículo', 'veículos'),
+        r.emUso.veiculos ? 'de ' + ton(p.possivel.peso) + ' · ' + ton(r.emUso.peso) + ' já em ' + quantidade(r.emUso.veiculos, 'veículo', 'veículos') + ' com manifesto' : 'nenhum veículo usado ainda',
+        r.aDefinir.manifestos ? quantidade(r.aDefinir.manifestos, 'veículo reservado', 'veículos reservados') + ' para terceiro a definir' : ''], 'principal'),
+      quadroDaCapacidade('Pendente', dem ? ton(dem.peso) : '—', [dem ? quantidade(dem.pedidos, 'pedido', 'pedidos') : 'sem a lista do bot', dem ? quantidade(dem.entregas, 'entrega', 'entregas') : '']),
+      p.saldo === null ? quadroDaCapacidade('Sobra ou falta', '—', ['sem a lista do bot'])
+        : quadroDaCapacidade(p.saldo < 0 ? 'Falta' : 'Sobra', ton(Math.abs(p.saldo)), [cabem(e), doDia ? '' : 'sem a frota da casa'], p.saldo < 0 ? 'falta' : 'sobra')
+    ]);
+    var barra = p.saldo === null ? null : h('div', { 'class': 'cap-barra' + (p.saldo < 0 ? ' falta' : ''), role: 'img', 'aria-label': 'O pendente ocupa ' + uso + '% do que está livre' }, [h('i', {})]);
+    if (barra) barra.firstChild.style.width = uso + '%';
+    var linha = function (rotulo, texto) { return h('p', { 'class': 'num cap-linha' }, [h('b', { texto: rotulo + ': ' }), h('span', { texto: texto })]); };
+    var avisos = [
+      doDia ? null : nota((r.escalaData ? 'A escala é de ' + dataBR(r.escalaData) + '; não há escala para ' + dataBR(d.data) + '.' : 'A planilha da escala está sem a data.') + ' A frota da casa fica fora da conta: a sobra ou falta usa só os terceiros.', 'nota aviso'),
+      e && e.fora.pedidos ? h('p', { 'class': 'aviso-viagem num', texto: 'Mesmo com todos, ficam de fora ' + quantidade(e.fora.pedidos, 'pedido', 'pedidos') + ' (' + ton(e.fora.peso) + '): D1 ' + e.fora.d1 + ', D ' + e.fora.d + ', D3 ' + e.fora.d3 + '.' + (e.grandes ? ' ' + quantidade(e.grandes, 'entrega é maior', 'entregas são maiores') + ' que o maior veículo livre.' : '') }) : null,
+      (r.foraDaPlanilha || []).length ? nota('Fora da planilha dos caminhões (nem a placa nem o nome do motorista batem), contam pelo cadastro do app: ' +
+        r.foraDaPlanilha.map(function (v) { return v.nome + ' (' + (v.placa || 'sem placa') + ', ' + v.tipo + ', ' + (v.peso ? ton(v.peso) : 'sem capacidade') + (v.comCarga ? ', com manifesto' : ', na fila') + ')'; }).join('; ') +
+        '. Confira a placa ou o nome na planilha dos caminhões.', 'nota aviso') : null,
+      p.livre.semPeso ? nota(quantidade(p.livre.semPeso, 'veículo livre sem capacidade cadastrada não soma', 'veículos livres sem capacidade cadastrada não somam') + '.', 'nota aviso') : null,
+      e && e.semPeso ? nota(quantidade(e.semPeso, 'pedido pendente está sem peso', 'pedidos pendentes estão sem peso') + ': o que cabe pode ser menor.', 'nota aviso') : null
+    ];
+    var detalhes = h('details', { 'class': 'fora-lista' }, [
+      h('summary', { texto: 'Detalhes por veículo (' + (r.casa.length + r.terceiros.length) + ')', 'data-foco': 'veiculosCapacidade' }),
+      r.casa.length ? tabelaDaCasa(r.casa) : null,
+      listaDaCapacidade(r),
+      r.foraDoCadastro.length ? nota('Na escala e fora da planilha dos caminhões, não somam: ' + r.foraDoCadastro.join(', ') + '.') : null,
+      h('p', { 'class': 'meta', texto: 'Estimativa só pelo peso, com uma viagem por veículo: D1 primeiro, depois D e D3, sem dividir uma entrega. Não considera rota. Os pedidos não informam paletes.' })
+    ].filter(Boolean));
+    detalhes.open = capac.aberto;
+    detalhes.addEventListener('toggle', function () { capac.aberto = detalhes.open; });
+    return caixa([
+      falhou, quadros, barra,
+      doDia ? linha('Casa pela escala', resumoDosVeiculos(r.casaDisponivel) + (r.casaComCarga.veiculos ? ' · já com entrega: ' + tiposDe(r.casaComCarga) : '')) : null,
+      linha('Terceiros, se todos vierem', resumoDosVeiculos(r.terceirosTodos) + ((r.naoVem || []).length ? ' · ' + quantidade(r.naoVem.length, 'retirado', 'retirados') : '')),
+      linha('Confirmado agora (casa + fila)', ton(a.possivel.peso) + (a.livre.peso !== a.possivel.peso ? ', ' + ton(a.livre.peso) + ' livres' : '') + (a.saldo !== null ? ' · ' + textoDoSaldo(a.saldo) + (a.encaixe && dem.pedidos ? ' · ' + cabem(a.encaixe) : '') : '') + ' · na fila: ' + resumoDosVeiculos(r.terceirosNaFila) + (r.terceirosComCarga ? ' · ' + r.terceirosComCarga + ' já com manifesto' : '')),
+      r.aDefinir.manifestos ? h('p', { 'class': 'meta num', texto: quantidade(r.aDefinir.manifestos, 'manifesto com terceiro a definir', 'manifestos com terceiro a definir') + ' (' + ton(r.aDefinir.peso) + '): cada um já reserva um veículo de terceiro.' }) : null
+    ].concat(avisos, [h('p', { 'class': 'meta num', 'data-parte': 'cap-conferido', texto: capacidadeConferidaAs() }), detalhes]));
+  }
+  function carregarProgramacao() {
+    var vez = ++prog.vez, data = dataRota;
+    carregarStatusSep(data);
+    capac.marca = '';   // a escala e a fila são relidas junto com a Programação, ao mesmo tempo (não depois dela)
+    carregarCapacidade(data);
+    // não mostra as viagens de uma data com o nome de outra
+    if (prog.dados && prog.dados.data !== data) prog.dados = null;
+    prog.status = 'carregando'; prog.erro = '';
+    if (!prog.form) redesenharProgramacao();
+    servidor('lancProgramacao', [data]).then(function (r) {
+      if (vez !== prog.vez) return;
+      prog.dados = r; prog.status = 'ok';
+      if (r.painel !== undefined) { painelDoTopo[r.data] = r.painel; if (r.data === dataDoTopo) mostrarPendentes(); }   // o chip do topo usa a mesma leitura
+      if (!prog.form) redesenharProgramacao();   // quem está digitando não perde o que escreveu
+    }).catch(function (e) {
+      if (vez !== prog.vez) return;
+      prog.status = 'falhou'; prog.erro = e.message;
+      if (!prog.form) redesenharProgramacao();
+    });
+  }
+  function desenharProgramacao(m) {
+    m.appendChild(h('h1', { texto: 'Programação do dia', tabindex: '-1', id: 'titulo' }));
+    m.appendChild(h('p', { 'class': 'ajuda', texto: 'As entregas da data do topo. As de terceiros entram quando o frete é salvo; as da frota são adicionadas aqui.' }));
+    m.appendChild(h('div', { id: 'programacao' }));
+    montarProgramacao();
+  }
+  function abrirFormulario(form) {
+    prog.form = form;
+    redesenharProgramacao();
+    var primeiro = $('formProgramacao') && $('formProgramacao').querySelector('input, select');
+    if (primeiro) primeiro.focus();
+  }
+  function fecharFormulario() { prog.form = null; redesenharProgramacao(); var t = $('titulo'); if (t) t.focus({ preventScroll: true }); }
+  function totaisDe(viagens) {
+    return viagens.reduce(function (t, v) { t.viagens++; t.entregas += v.entregas; t.peso = R.arred(t.peso + v.peso); return t; }, { viagens: 0, entregas: 0, peso: 0 });
+  }
+  function montarProgramacao() {
+    var caixa = $('programacao');
+    if (!caixa) return;
+    caixa.textContent = '';
+    if (prog.status === 'falhou') caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui carregar a Programação. ' + frase(prog.erro) + ' ', botao('Tentar de novo', carregarProgramacao)]));
+    prog.envios.forEach(function (x) { caixa.appendChild(avisoDoEnvio(x)); });
+    var d = prog.dados;
+    if (!d || d.data !== dataRota) {
+      if (prog.status !== 'falhou') caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Buscando as entregas…' }));
+      return;
+    }
+    // a capacidade do dia fica em destaque, antes de tudo
+    var capacidade = painelDaCapacidade(d);
+    if (capacidade) caixa.appendChild(capacidade);
+    // a entrega da frota é lançada como no "Lançar novo": escolhe o carro e informa o manifesto e os pedidos
+    var nova = botao('+ Adicionar entrega da frota', function () { prog.escolhendoCarro = !prog.escolhendoCarro; prog.buscaCarro = ''; prog.form = null; redesenharProgramacao(); if (prog.escolhendoCarro && $('buscaCarro')) $('buscaCarro').focus(); }, 'primario pequeno');
+    nova.setAttribute('aria-expanded', prog.escolhendoCarro ? 'true' : 'false'); nova.setAttribute('data-foco', 'novaDaFrota');
+    var atualizarBotao = botao(prog.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { prog.form = null; carregarProgramacao(); });
+    atualizarBotao.disabled = prog.status === 'carregando';
+    caixa.appendChild(h('div', { 'class': 'acoes quebra mb-3' }, [nova, atualizarBotao]));
+    if (prog.escolhendoCarro) caixa.appendChild(escolhaDoCarro(d));
+    if (prog.form && prog.form.nova) caixa.appendChild(formularioDaProgramacao(prog.form));
+    var t = totaisDe(d.viagens);
+    if (d.botIndisponivel) caixa.appendChild(h('div', { 'class': 'nota aviso', texto: 'Sem os dados do bot de ligações (' + d.botIndisponivel + '). Nos manifestos sem correção à mão, cada pedido conta como uma entrega D3.' }));
+    caixa.appendChild(painelDoDia(d));
+    var separacao = painelDaSeparacaoDoDia();
+    if (separacao) caixa.appendChild(separacao);
+    if (!d.viagens.length) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma entrega nesta data.' })); return; }
+    // filtro por rota: só quando há mais de uma rota nas viagens; "Todas" mostra tudo como antes
+    var rotasDasViagens = d.viagens.map(function (v) { return v.rota || 'Sem rota'; }).filter(function (r, i, l) { return l.indexOf(r) === i; });
+    if (rotasDasViagens.length < 2 || rotasDasViagens.indexOf(prog.filtroRota) < 0) prog.filtroRota = '';
+    var lista = prog.filtroRota ? d.viagens.filter(function (v) { return (v.rota || 'Sem rota') === prog.filtroRota; }) : d.viagens;
+    caixa.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'Manifestos (' + (lista.length === d.viagens.length ? t.viagens : lista.length + ' de ' + t.viagens) + ')' }));
+    if (rotasDasViagens.length > 1) {
+      var filtro = h('div', { 'class': 'filtro-rota', role: 'group', 'aria-label': 'Filtrar manifestos por rota' }, [''].concat(rotasDasViagens).map(function (r) {
+        var b = botao(r ? r : 'Todas', function () { prog.filtroRota = r; redesenharProgramacao(); }, 'leve pequeno');
+        b.setAttribute('aria-pressed', prog.filtroRota === r ? 'true' : 'false');
+        return b;
+      }));
+      caixa.appendChild(filtro);
+    }
+    lista.forEach(function (v) { caixa.appendChild(cartaoDaViagem(v)); });
+  }
+  function escolhaDoCarro(d) {
+    var placas = (dados.frota && dados.frota.length ? dados.frota : d.placas) || [];
+    var MAX = 8;
+    var escolher = function (p) {
+      prog.escolhendoCarro = false; prog.buscaCarro = ''; estado.aba = 'novo'; estado.cadastro = null;
+      escolherMotorista({ nome: SESSAO.nomeFrota, placa: p, tipoVeiculo: '', frota: true });
+    };
+    var achadas = function () {
+      var termo = soLetrasENumeros(semAcento(prog.buscaCarro));
+      return termo ? placas.filter(function (p) { return soLetrasENumeros(semAcento(p)).indexOf(termo) >= 0; }) : [];
+    };
+    var resultado = h('div', { 'class': 'acoes quebra' }), situacao = h('p', { 'class': 'meta', role: 'status' });
+    var mostrar = function () {
+      var lista = achadas();
+      resultado.textContent = '';
+      lista.slice(0, MAX).forEach(function (p) { var b = botao(p, function () { escolher(p); }, 'leve'); b.setAttribute('data-foco', 'carro:' + p); resultado.appendChild(b); });
+      situacao.textContent = !placas.length ? 'A lista de placas da frota está vazia.' : !prog.buscaCarro ? 'Digite parte da placa. ' + placas.length + ' carros na frota.' : !lista.length ? 'Nenhum carro da frota com essa placa.'
+        : lista.length > MAX ? 'Mostrando ' + MAX + ' de ' + lista.length + '. Continue digitando.' : lista.length === 1 ? 'Toque na placa ou aperte Enter.' : '';
+    };
+    var busca = h('input', { id: 'buscaCarro', type: 'search', autocomplete: 'off', maxlength: 9, placeholder: 'Ex.: JHV-9H16 ou 9H16', 'data-foco': 'buscaCarro' });
+    busca.value = prog.buscaCarro || '';
+    busca.addEventListener('input', function () { prog.buscaCarro = busca.value.toUpperCase(); busca.value = prog.buscaCarro; mostrar(); });
+    busca.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      var lista = achadas(), termo = soLetrasENumeros(semAcento(prog.buscaCarro));
+      var exata = lista.filter(function (p) { return soLetrasENumeros(semAcento(p)) === termo; })[0];
+      if (exata || lista.length === 1) escolher(exata || lista[0]);
+    });
+    mostrar();
+    var soTotais = botao('Lançar só com totais, sem pedidos', function () {
+      prog.escolhendoCarro = false;
+      abrirFormulario({ tipo: 'frota', id: 'frota-' + novoId(), nova: true, placa: '', manifesto: '', peso: '', responsavel: guardado('responsavel', ''), rota: '', manual: true, d: '', d1: '', d3: '', auto: null, observacao: '' });
+    }, 'leve pequeno');
+    return h('section', { 'class': 'caixa', 'aria-label': 'Escolher o carro da frota' }, [
+      h('h2', { texto: 'Qual carro da frota?' }),
+      h('div', { 'class': 'campo busca-carro' }, [h('label', { 'for': 'buscaCarro', texto: 'Placa do veículo' }), busca]),
+      situacao, resultado,
+      h('div', { 'class': 'mt-2' }, [soTotais])
+    ]);
+  }
+  /**
+   * O resumo do dia, como o painel da planilha. TOTAL, GERADO e PENDENTE são pedidos do bot de ligações com entrega nesta data
+   * (gerado = já está num manifesto ou numa entrega da frota). As colunas de rota são o que já foi programado: entregas e peso.
+   */
+  function volume(v) { return quantidade(v.pedidos, 'pedido', 'pedidos') + ' · ' + quantidade(v.entregas, 'entrega', 'entregas') + ' · ' + ton(v.peso); }
+  var foraAberto = false;   // a lista continua aberta quando a tela é redesenhada
+  function pedidosDeFora(lista) {
+    var detalhes = h('details', { 'class': 'fora-lista' }, [
+      h('summary', { texto: 'Ver os pedidos que ficaram fora (' + lista.length + ')', 'data-foco': 'pedidosFora' }),
+      h('ul', {}, lista.map(function (x) { return h('li', { 'class': 'num', texto: [x.pedido, x.status || 'sem confirmação', x.rota, x.peso ? ton(x.peso) : 'sem peso'].filter(Boolean).join(' · ') }); }))
+    ]);
+    detalhes.open = foraAberto;
+    detalhes.addEventListener('toggle', function () { foraAberto = detalhes.open; });
+    return detalhes;
+  }
+  function painelDoDia(d) {
+    var p = d.painel, vs = d.viagens, t = totaisDe(vs);
+    // as quatro rotas da planilha sempre aparecem; as outras e "sem rota" só quando têm viagem
+    var rotas = SESSAO.programacao.ROTAS.slice(0, 4).concat(vs.map(function (v) { return v.rota; }).filter(function (r) { return r && SESSAO.programacao.ROTAS.indexOf(r) >= 4; }), vs.some(function (v) { return !v.rota; }) ? [''] : [])
+      .filter(function (r, i, l) { return l.indexOf(r) === i; });
+    var daRota = function (rota) {
+      var x = vs.filter(function (v) { return v.rota === rota; });
+      var soma = function (k) { return x.reduce(function (n, v) { return n + v[k]; }, 0); };
+      return { pedidos: soma('qtdPedidos'), entregas: soma('entregas'), peso: x.reduce(function (n, v) { return n + (v.peso || 0); }, 0), d: soma('d'), d1: soma('d1'), d3: soma('d3') };
+    };
+    var colunas = rotas.map(daRota);
+    var linhas = [['pedidos', 'Pedidos'], ['entregas', 'Entregas'], ['peso', 'Peso'], ['d', 'D'], ['d1', 'D1'], ['d3', 'D3']];
+    var celula = function (valor, ehPeso, classe) {
+      var vazio = valor === null || valor === undefined;
+      var txt = vazio ? '' : valor < 0 ? '—' : ehPeso ? (valor ? ton(valor) : '0') : String(valor);
+      var celulaPronta = h('td', { 'class': 'num' + (classe ? ' ' + classe : ''), texto: txt });
+      if (ehPeso && !vazio && valor > 0) celulaPronta.title = kg(R.arred(valor));
+      return celulaPronta;
+    };
+    var nota = !p ? h('p', { 'class': 'meta', texto: 'Sem a lista de pedidos do bot: o total, o gerado e o que falta gerar não aparecem.' }) : null;
+    var tabela = h('table', {}, [
+      h('thead', {}, [h('tr', {}, [h('th', { scope: 'col', texto: '' }), h('th', { scope: 'col', texto: 'Total' }), h('th', { scope: 'col', texto: 'Gerado' }), h('th', { scope: 'col', texto: 'Pendente' })]
+        .concat(rotas.map(function (r, i) { return h('th', { scope: 'col', 'class': i === 0 ? 'grupo-rotas' : '', texto: r || 'Sem rota' }); })))]),
+      h('tbody', {}, linhas.map(function (l) {
+        var k = l[0], ehPeso = k === 'peso', pend = p ? p.pendente[k] : null;
+        return h('tr', {}, [h('th', { scope: 'row', texto: l[1] }),
+          celula(p ? p.total[k] : null, ehPeso), celula(p ? p.gerado[k] : null, ehPeso),
+          celula(pend, ehPeso, pend > 0 ? (ehPeso ? 'falta-peso' : 'falta') : pend === 0 ? 'zero' : '')]
+          .concat(colunas.map(function (c, i) { return celula(c[k], ehPeso, i === 0 ? 'grupo-rotas' : ''); })));
+      }))
+    ]);
+    tabela.setAttribute('aria-label', 'Resumo do dia: total, gerado, pendente e programado por rota');
+    return h('section', { 'class': 'caixa painel-dia', 'aria-label': 'Resumo do dia' }, [
+      h('h2', { texto: 'Resumo do dia' }),
+      p ? h('p', { 'class': 'gerar' }, [h('strong', { 'class': 'num', texto: String(p.pendente.pedidos) }), h('span', { texto: p.pendente.pedidos === 1 ? 'pedido a gerar' : 'pedidos a gerar' }), h('span', { 'class': 'meta num', texto: 'em ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' · de ' + p.total.pedidos + ' pedidos do dia' })]) : null,
+      nota,
+      p && p.semConfirmacao ? h('p', { 'class': 'meta num', texto: 'Lista do bot nesta data: ' + volume(p.lista) + '. Fora das contas, abertos ou parciais ainda sem confirmação: ' + volume(p.fora) + '. As pendências e o m³ da contagem não vêm nessa lista.' }) : null,
+      p && p.semConfirmacao && p.pedidosFora ? pedidosDeFora(p.pedidosFora) : null,
+      p && p.emOutraData && p.emOutraData.length ? h('p', { 'class': 'aviso-viagem', texto: 'Confira antes de lançar, já aparece em outra data: ' + p.emOutraData.map(function (x) { return 'pedido ' + x.pedido + ' no manifesto ' + milhar(x.manifesto) + ' de ' + dataBR(x.data); }).join('; ') + '.' }) : null,
+      p && p.total.pedidos === 0 && !p.semConfirmacao && p.bot ? h('p', { 'class': 'nota aviso', role: 'status', texto: !p.bot.pedidos ? 'A lista do bot está vazia.' : p.bot.de ? 'Nenhum pedido do bot com entrega em ' + dataBR(dataRota) + '. A lista tem ' + p.bot.pedidos + ' pedidos, com entrega de ' + dataBR(p.bot.de) + ' a ' + dataBR(p.bot.ate) + '.' : 'A lista do bot tem ' + p.bot.pedidos + ' pedidos, mas nenhuma data de entrega legível.' }) : null,
+      h('p', { 'class': 'meta legenda', texto: 'Pedidos do bot com entrega em ' + dataBR(dataRota) + '. Entrega: pedidos do mesmo cliente e endereço. Colunas de rota: o que já foi programado, com D, D1 e D3 contando entregas.' }),
+      h('div', { 'class': 'rolagem' }, [tabela]),
+      h('p', { 'class': 'meta num', texto: quantidade(t.viagens, 'manifesto', 'manifestos') + ' · ' + quantidade(t.entregas, 'entrega', 'entregas') + ' · ' + ton(t.peso) })
+    ]);
+  }
+  function avisoDePeso(linhas) {
+    var n = linhas.filter(function (l) { return l.pesoErrado; }).length;
+    return n ? h('p', { 'class': 'aviso-viagem', texto: quantidade(n, 'pedido com peso errado, fora da soma.', 'pedidos com peso errado, fora da soma.') }) : null;
+  }
+  function cartaoDaViagem(v) {
+    var frota = v.origem === 'Frota', aberta = !!prog.form && !prog.form.nova && prog.form.manifesto === String(v.manifesto);
+    var semTerceiro = !frota && ehProvisorio({ nome: v.motorista });
+    var dado = function (rotulo, valor) { return h('div', {}, [h('small', { texto: rotulo }), h('span', { 'class': 'num', texto: valor })]); };
+    var rotuloBotao = frota || v.rota ? 'Editar' : 'Informar rota';
+    var editarBotao = botao(rotuloBotao, function () {
+      abrirFormulario({ tipo: frota ? 'frota' : 'ajuste', id: v.id, nova: false, manifesto: String(v.manifesto), placa: v.placa, peso: numTexto(v.peso), responsavel: v.responsavel,
+        rota: v.rota, manual: v.manual, d: v.manual ? String(v.d) : '', d1: v.manual ? String(v.d1) : '', d3: v.manual ? String(v.d3) : '',
+        auto: v.auto ? Object.assign({ status: 'ok', indisponivel: prog.dados.botIndisponivel }, v.auto) : null, observacao: v.observacao,
+        itens: frota && v.pedidos && v.pedidos.length ? v.pedidos : null });
+    }, 'leve pequeno');
+    editarBotao.setAttribute('aria-label', rotuloBotao + ', manifesto ' + milhar(v.manifesto));
+    editarBotao.setAttribute('data-foco', 'editarViagem');
+    return h('section', { 'class': 'caixa viagem', 'data-chave': 'viagem:' + v.manifesto }, [
+      h('div', { 'class': 'quem' }, [
+        h('h2', { texto: v.placa || 'sem placa' }),
+        h('div', { 'class': 'meta', texto: (frota ? 'Frota própria' : semTerceiro ? 'Sem terceiro definido' : v.motorista) + ' · ' + (v.responsavel || 'sem responsável') })
+      ]),
+      dado('Rota', v.rota || 'sem rota'), dado('Manifesto', milhar(v.manifesto)), h('div', {}, [h('small', { texto: 'Entregas' }), h('span', { 'class': 'num', texto: String(v.entregas) }), h('small', { 'class': 'num', texto: textoDosPrazos(v) })]), dado('Peso', kg(v.peso)),
+      h('div', {}, [frota ? chip('Frota', 'contorno') : semTerceiro ? chip('Sem terceiro', 'mudou') : chip('Terceiro', 'contorno')]),
+      aberta || indoParaOServidor(v.manifesto) ? null : editarBotao,
+      v.observacao ? h('div', { 'class': 'meta obs-viagem', texto: 'Obs.: ' + v.observacao }) : null,
+      aberta ? h('div', { 'class': 'extra' }, [formularioDaProgramacao(prog.form)]) : null
+    ]);
+  }
+  // grava em segundo plano, como o frete: o formulário fecha no toque e o resultado aparece no topo da lista
+  function indoParaOServidor(manifesto) { return prog.envios.some(function (x) { return x.manifesto === manifesto && x.status === 'enviando'; }); }
+  function enviarDaProgramacao(x) {
+    prog.envios = prog.envios.filter(function (o) { return o === x || o.manifesto !== x.manifesto || o.status === 'enviando'; });
+    if (prog.envios.indexOf(x) < 0) prog.envios.push(x);
+    x.status = 'enviando'; x.problemas = []; x.avisos = [];
+    if (prog.form === x.form) prog.form = null;
+    redesenharProgramacao();
+    var titulo = $('titulo');
+    if (titulo) titulo.focus({ preventScroll: true });
+    servidor(x.funcao, [x.envio]).then(function (r) {
+      x.status = r.ok ? 'salvo' : 'recusado';
+      x.problemas = r.ok ? [] : r.problemas;
+      x.avisos = r.avisos || [];
+      if (r.ok && r.data === dataRota) { prog.vez++; prog.dados = r; prog.status = 'ok'; }
+      if (r.ok && (x.funcao === 'lancProgramacaoFrota' || x.exclusao)) carregarChegada();   // o carro da frota sai da fila (ou volta a ela)
+      if (r.ok) atualizarPendentes();
+      if (!prog.form) redesenharProgramacao();
+      $('anuncio').textContent = 'Manifesto ' + milhar(x.manifesto) + (r.ok ? ' salvo na Programação.' : ' não foi salvo.');
+    }).catch(function (e) {
+      x.status = 'falhou'; x.problemas = [e.message];
+      if (!prog.form) redesenharProgramacao();
+      $('anuncio').textContent = 'Manifesto ' + milhar(x.manifesto) + ' não foi salvo.';
+    });
+  }
+  function tirarEnvio(x) { prog.envios = prog.envios.filter(function (o) { return o !== x; }); redesenharProgramacao(); }
+  function avisoDoEnvio(x) {
+    var nome = 'Manifesto ' + milhar(x.manifesto) + (x.envio.data !== dataRota ? ' (' + dataBR(x.envio.data) + ')' : '');
+    if (x.status === 'enviando') return h('div', { 'class': 'nota aviso', texto: nome + (x.exclusao ? ': excluindo…' : ': salvando…') + ' Pode continuar usando a tela.' });
+    if (x.status === 'salvo') {
+      return h('div', { 'class': 'nota ' + (x.avisos.length ? 'aviso' : 'ok') }, [nome + (x.exclusao ? ': excluído ✓ ' : ': salvo ✓ ') + x.avisos.join(' ') + ' ', botao('Fechar', function () { tirarEnvio(x); })]);
+    }
+    var acoes = [];
+    if (x.status === 'falhou') acoes.push(botao('Tentar de novo', function () { enviarDaProgramacao(x); }, 'primario pequeno'));
+    acoes.push(botao('Corrigir', function () {
+      if (x.envio.data !== dataRota) return;
+      if (x.copia) {   // lançada pelo "Lançar novo": volta ao manifesto com o que foi digitado
+        if (ocupado()) return;
+        prog.envios = prog.envios.filter(function (o) { return o !== x; });
+        estado = copiar(x.copia);
+        estado.programacao = Object.assign(programacaoVazia(), estado.programacao);
+        consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+        ir(3);
+        return;
+      }
+      prog.envios = prog.envios.filter(function (o) { return o !== x; });
+      abrirFormulario(x.form);
+    }));
+    acoes.push(botao('Descartar', function () { tirarEnvio(x); }));
+    return h('div', { 'class': 'nota erro', role: 'alert' }, [
+      h('strong', { texto: nome + ': NÃO SALVO' }),
+      h('div', { texto: (x.status === 'falhou' ? 'Sem resposta do servidor. ' : '') + frase(x.problemas.join(' ')) }),
+      h('div', { 'class': 'acoes' }, acoes)
+    ]);
+  }
+  function problemasDoFormulario(f) {
+    var l = problemasDaProgramacao(f);
+    var q = quantidadesDe(f);
+    if (f.tipo === 'frota' && !f.itens && !(q.d + q.d1 + q.d3) && !l.some(function (p) { return p.campo.indexOf('entregas_') === 0; })) l.push({ campo: 'entregas_d3', texto: 'Informe as entregas em D, D1 ou D3.' });
+    if (f.tipo !== 'frota') return l;
+    if (!R.normalizarPlaca(f.placa)) l.push({ campo: 'placa', texto: 'Informe a placa, como ABC-1D23.' });
+    if (soDigitos(f.manifesto).length !== R.DIGITOS.manifesto) l.push({ campo: 'manifestoFrota', texto: 'São ' + R.DIGITOS.manifesto + ' dígitos.' });
+    if (!f.itens && !(R.lerNumero(f.peso) > 0)) l.push({ campo: 'pesoFrota', texto: 'Informe o peso em quilos. Ex.: 2.500' });
+    if (!f.responsavel) l.push({ campo: 'responsavelFrota', texto: 'Escolha o responsável.' });
+    return l;
+  }
+  function formularioDaProgramacao(f) {
+    var frota = f.tipo === 'frota', data = dataRota;
+    var campos = [];
+    if (frota) {
+      var placas = h('datalist', { id: 'placasDaFrota' }, (prog.dados.placas || []).map(function (p) { return h('option', { value: p }); }));
+      var nomes = (dados.responsaveis || []).slice();
+      // enquanto a lista não chega, o nome já escolhido continua aparecendo
+      if (f.responsavel && nomes.indexOf(f.responsavel) < 0) { if (nomes.length) f.responsavel = ''; else nomes.push(f.responsavel); }
+      campos = [
+        h('div', {}, [campo('Placa', entrada(f, 'placa', { maxlength: 9, placeholder: 'ABC-1D23', list: 'placasDaFrota', mascara: mascaraPlaca }), 'placa', true), placas]),
+        campo('Manifesto', entrada(f, 'manifesto', { inputmode: 'numeric', maxlength: 14, placeholder: '000.000', 'data-numero': '', mascara: mascaraInteiro }), 'manifestoFrota', true),
+        f.itens ? h('div', { 'class': 'campo' }, [h('span', { 'class': 'rotulo-campo', texto: 'Peso (soma dos pedidos)' }), h('span', { 'class': 'calculado num', texto: kg(f.itens.reduce(function (s, i) { return s + i.peso; }, 0)) })])
+          : campo('Peso', entrada(f, 'peso', { inputmode: 'decimal', maxlength: 10, placeholder: '0', 'data-numero': '', mascara: mascaraValor }), 'pesoFrota', true, '', { depois: 'kg' }),
+        campo('Responsável', escolha(f, 'responsavel', pares(nomes), 'Escolha…'), 'responsavelFrota', true)
+      ];
+    }
+    var salvarBotao = h('button', { type: 'submit', 'class': 'btn primario', texto: 'Salvar' });
+    var excluir = frota && !f.nova ? botao('Excluir entrega', function () {
+      if (!excluir.dataset.certeza) { excluir.dataset.certeza = '1'; excluir.textContent = 'Confirmar exclusão'; return; }
+      if (!CONTA) return;
+      enviarDaProgramacao({ funcao: 'lancProgramacaoExcluirFrota', envio: { id: f.id, data: data }, form: f, manifesto: Number(soDigitos(f.manifesto)), exclusao: true });
+    }, 'perigo') : null;
+    var form = h('form', { 'class': 'prog-form' + (f.nova ? ' caixa' : ''), id: 'formProgramacao', novalidate: '', onsubmit: function (ev) {
+      ev.preventDefault();
+      var problemas = problemasDoFormulario(f);
+      if (problemas.length) {
+        form.querySelectorAll('[data-campo]').forEach(function (x) { x.dataset.visitado = '1'; });
+        marcarCampos(form, problemas);
+        var ruim = form.querySelector('[aria-invalid="true"]');
+        if (ruim) ruim.focus();
+        return;
+      }
+      if (!CONTA) { window.scrollTo(0, 0); return; }
+      var envio = Object.assign({ data: data, rota: f.rota, observacao: f.observacao, manifesto: Number(soDigitos(f.manifesto)) }, f.manual ? quantidadesDe(f) : {});
+      if (frota) Object.assign(envio, { id: f.id, placa: f.placa, peso: R.lerNumero(f.peso), responsavel: f.responsavel });
+      if (frota && f.itens) envio.itens = f.itens;
+      enviarDaProgramacao({ funcao: frota ? 'lancProgramacaoFrota' : 'lancProgramacaoAjustar', envio: envio, form: f, manifesto: envio.manifesto });
+    } }, [
+      f.nova ? h('h2', { texto: 'Nova entrega da frota' }) : null,
+      frota ? null : h('p', { 'class': 'meta', texto: 'Placa, peso e manifesto vêm do lançamento: para mudar, use "Editar lançado".' }),
+      frota ? h('div', { 'class': 'campos' }, campos) : null,
+      frota && f.itens ? h('p', { 'class': 'meta', texto: 'Pedidos: ' + f.itens.map(function (i) { return milhar(i.pedido) + ' (' + kg(i.peso) + ')'; }).join(', ') + '. Para mudar os pedidos, exclua a entrega e lance de novo.' }) : null,
+      camposDaProgramacao(f, frota && !f.itens ? null : function () { return f.auto; }),
+      h('div', { 'class': 'acoes quebra mt-3' }, [salvarBotao, botao('Cancelar', fecharFormulario, 'leve'), excluir])
+    ]);
+    return form;
+  }
+
+</script>

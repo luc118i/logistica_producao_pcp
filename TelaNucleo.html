@@ -1,0 +1,527 @@
+<script>
+  var R = window.Regras;
+  var NOMES = { ENTREGA: 'Entrega', TONELADA: 'Tonelada', NOTURNA: 'Noturna', 'INTER ESTADUAL': 'Interestadual' };
+  var CATEGORIAS_OBS = ['Distância ou fora de rota', 'Difícil acesso', 'Escada ou rampa', 'Urgência', 'Guarda de material', 'Outro'];
+  var CATEGORIAS_REP = [R.MOTIVO_RETIRADA, 'Saiu de outro manifesto', 'Carga dividida em duas entregas', 'Entrega parcial', 'Reentrega', 'Complemento ou item que faltou', 'Outro'];
+  var FORMAS = [
+    ['PESO', 'Tonelada e Entrega (padrão)', 'A partir de 1.000 kg cobra por tonelada; abaixo disso, por entrega.'],
+    ['NOTURNA', 'Noturna', 'Sem tabela: o valor é informado em cada pedido.'],
+    ['INTER ESTADUAL', 'Interestadual', 'Sem tabela: o valor é informado em cada pedido.']
+  ];
+
+  var CONTA = SESSAO.conta || '';
+  var CHAVE = 'lf1:' + CONTA;
+  function guardado(nome, padrao) { try { var v = localStorage.getItem(CHAVE + ':' + nome); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } }
+  function guardar(nome, valor) { try { localStorage.setItem(CHAVE + ':' + nome, JSON.stringify(valor)); } catch (e) { /* sem armazenamento: segue sem cópia local */ } }
+
+  // o que veio do servidor da última vez aparece na hora; a atualização chega por baixo
+  var dados = guardado('dados', null) || { motoristas: [], responsaveis: [], lancamentos: [], historicoPlanilha: true, nunca: true };
+  var fila = guardado('fila', []).filter(function (t) { return t.status !== 'salvo'; });
+  var historicoPorPedido = {};   // pedido → {status: 'carregando' | 'ok' | 'falhou', entradas}
+  var numerosConferidos = {};    // manifesto → {status, noApp, naPlanilha}
+  var carga = { status: 'carregando', erro: '' };
+  // lançamento que ficou pela metade (página recarregada ou fechada): enquanto a pessoa não decide, nada novo começa
+  var rascunhoPendente = guardado('rascunho', null);
+  if (!(rascunhoPendente && rascunhoPendente.estado && rascunhoPendente.estado.manifesto && rascunhoPendente.estado.motorista)) rascunhoPendente = null;
+  var gravouRascunho = false;   // uma aba parada não apaga o rascunho escrito por outra
+
+  function hojeISO() { var d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  /** A data escolhida vale enquanto for o mesmo dia: amanhã a tela volta a abrir em "hoje", para não roteirizar na data de ontem. */
+  var rotaGuardada = guardado('rota', null);
+  var dataRota = rotaGuardada && rotaGuardada.dia === hojeISO() ? rotaGuardada.data : hojeISO();
+  function dataValida(iso) { return /^20\d\d-\d\d-\d\d$/.test(iso) && iso <= R.dataLimite(hojeISO()); }
+  /** "hoje, sábado 28/11": o dia da semana ajuda a perceber a data errada. */
+  function dataPorExtenso(iso) {
+    var d = new Date(iso + 'T12:00:00'), hoje = new Date(hojeISO() + 'T12:00:00');
+    var dias = Math.round((d - hoje) / 86400000);
+    var perto = dias === 0 ? 'hoje, ' : dias === 1 ? 'amanhã, ' : dias === -1 ? 'ontem, ' : '';
+    return perto + d.toLocaleDateString('pt-BR', { weekday: 'long' }) + ' ' + dataBR(iso).slice(0, 5);
+  }
+  // fila de chegada da data escolhida: vem sempre do servidor, porque a ordem é de todos
+  var chegada = { data: '', status: 'carregando', erro: '', naFila: [], roteirizados: [] };
+  var telaLarga = !!window.matchMedia && window.matchMedia('(min-width: 1000px)').matches;
+  var pedidoDaFila = 0, verRoteirizados = telaLarga, verFaltam = telaLarga, marcaFaltam = '', retirando = '';
+  // A tela muda no toque; a gravação vai depois, uma de cada vez (a ordem de envio é a ordem de chegada).
+  var filaPendente = [], filaEnviando = false, filaRecarregar = false, filaConfirmada = {}, filaErro = '', filaSeq = 0;
+  function dataBR(iso) { return String(iso || '').split('-').reverse().join('/'); }
+  function justificativaVazia() { return { obs: '', categoria: '', solicitante: '' }; }
+  function copiar(o) { return JSON.parse(JSON.stringify(o)); }
+  function novoId() { return 'lf-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+  /** d, d1 e d3 só valem com `manual`; sem isso, vêm calculados dos pedidos. */
+  function programacaoVazia() { return { rota: '', observacao: '', manual: false, d: '', d1: '', d3: '' }; }
+  function estadoNovo(mensagem) {
+    return { passo: 1, alcancado: 1, motorista: null, cadastro: null, forma: 'PESO', tarifas: null, justificativas: null,
+      manifesto: { numero: '', data: dataRota }, novo: { pedido: '', peso: '' }, itens: [],
+      frete: '', freteEditado: false, motivoViagem: '', programacao: programacaoVazia(), responsavel: guardado('responsavel', ''), tentou: false, mensagem: mensagem || '', aba: 'novo', busca: '', buscaMotorista: '', edicao: null };
+  }
+  /** O frete volta a acompanhar a soma (pedido entrou ou saiu, ou o motorista mudou). */
+  function freteSegueSoma() { estado.frete = ''; estado.freteEditado = false; estado.motivoViagem = ''; }
+  var estado = estadoNovo();
+
+  // ── rascunho: o que foi digitado fica no navegador antes de qualquer envio ──
+  /** O que a pessoa pode ter digitado ou mudado. Numa edição, trocar o motorista também conta. */
+  function conteudo(e) {
+    var ed = e.edicao;
+    return JSON.stringify([e.forma, e.tarifas, e.justificativas, e.manifesto, e.novo, e.itens, e.frete, e.freteEditado, e.motivoViagem, e.programacao || programacaoVazia(),
+      ed ? [e.motorista, e.responsavel, ed.motivo, ed.categoria || '', ed.quem || '', ed.cancelamento ? [ed.cancelamento.motivo, ed.cancelamento.categoria || '', ed.cancelamento.quem || ''] : ''] : null]);
+  }
+  /** `base` é o retrato de antes de a pessoa mexer; sem diferença, não há o que guardar. */
+  function temRascunho() { return typeof estado.base === 'string' && conteudo(estado) !== estado.base; }
+  function guardarRascunho() {
+    if (rascunhoPendente) return;
+    if (temRascunho()) { guardar('rascunho', { quando: new Date().toLocaleString('pt-BR'), estado: estado }); gravouRascunho = true; }
+    else if (gravouRascunho) apagarRascunho();
+  }
+  function apagarRascunho() {
+    gravouRascunho = false;
+    try { localStorage.removeItem(CHAVE + ':rascunho'); } catch (e) { /* sem armazenamento */ }
+  }
+  function continuarRascunho() {
+    estado = copiar(rascunhoPendente.estado);
+    estado.programacao = Object.assign(programacaoVazia(), estado.programacao);   // rascunho de uma versão anterior
+    estado.tentou = false; estado.mensagem = '';
+    rascunhoPendente = null; gravouRascunho = true;
+    consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+    conferirNumero(estado.manifesto.numero);
+    ir(estado.passo);
+  }
+  function cartaoRascunho() {
+    var e = rascunhoPendente.estado, n = e.itens.length;
+    var descartar = botao('Descartar', function () {
+      if (!descartar.dataset.certeza) { descartar.dataset.certeza = '1'; descartar.textContent = 'Confirmar: apagar o que digitei'; return; }
+      rascunhoPendente = null; apagarRascunho(); desenhar();
+    }, 'leve');
+    return h('section', { 'class': 'caixa', id: 'rascunho' }, [
+      h('h1', { texto: 'Você tem um lançamento não terminado', tabindex: '-1', id: 'titulo' }),
+      h('p', { texto: (e.edicao ? 'Edição do manifesto ' : 'Manifesto ') + (e.manifesto.numero ? milhar(soDigitos(String(e.manifesto.numero))) : 'ainda sem número') + ' · ' + e.motorista.nome + ' · ' + n + (n === 1 ? ' pedido' : ' pedidos') }),
+      h('p', { 'class': 'meta', texto: 'Guardado neste navegador em ' + rascunhoPendente.quando + '. Ainda não foi salvo.' }),
+      h('div', { 'class': 'acoes quebra' }, [botao('Continuar', continuarRascunho, 'primario'), descartar])
+    ]);
+  }
+
+  // ── servidor (sempre em segundo plano, sem cobrir a tela) ──────────────
+  function servidor(nome, args) {
+    return new Promise(function (ok, falha) {
+      var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { falha(new Error(e && e.message ? e.message : String(e))); });
+      r[nome].apply(r, args || []);
+    });
+  }
+
+  function atualizarDados() {
+    carga = { status: 'carregando', erro: '' };
+    mostrarSituacao();
+    return servidor('lancDadosIniciais', []).then(function (d) {
+      dados = { motoristas: d.motoristas, frota: d.frota || [], rotasFrota: d.rotasFrota || {}, responsaveis: d.responsaveis, lancamentos: d.lancamentos, historicoPlanilha: d.historicoPlanilha };
+      guardar('dados', dados);
+      carga = { status: 'ok', erro: '' };
+      aoChegarDados();
+    }).catch(function (e) {
+      carga = { status: 'falhou', erro: e.message };
+      aoChegarDados();
+    });
+  }
+  /** Só redesenha a lista inicial, e nunca enquanto alguém está digitando nela. */
+  function aoChegarDados() {
+    mostrarSituacao();
+    var foco = document.activeElement;
+    // quem está na pesquisa de motorista recebe a lista nova sem perder o cursor
+    if (foco && foco.getAttribute('data-campo') === 'buscaMotorista') { refazerChegada(); refazerMotoristas(); return; }
+    if (estado.passo === 1 && !estado.cadastro && !(foco && /INPUT|TEXTAREA|SELECT/.test(foco.tagName))) desenhar();
+  }
+  function mostrarSituacao() { mantendoFoco([$('avisos')], montarSituacao); }
+  function montarSituacao() {
+    var el = $('situacao');
+    el.textContent = carga.status === 'carregando' ? 'Atualizando…' : carga.status === 'falhou' ? 'Sem atualizar' : '';
+    var avisos = $('avisos');
+    avisos.textContent = '';
+    if (!CONTA) avisos.appendChild(h('div', { 'class': 'nota erro', role: 'alert', texto: 'Não consegui identificar a sua conta Google, então nada pode ser salvo. Entre com a conta do domínio e abra o endereço de novo.' }));
+    if (carga.status === 'falhou') {
+      avisos.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui atualizar os dados' + (dados.nunca ? '.' : ': a tela mostra a última cópia.') + ' ' + frase(carga.erro) + ' ', botao('Tentar de novo', atualizarDados)]));
+    }
+  }
+
+  /** Envios anteriores dos pedidos digitados. O servidor confere de novo ao salvar. */
+  function consultarPedidos(pedidos, forcar) {
+    var faltam = pedidos.filter(function (p) { var x = historicoPorPedido[p]; return forcar || !x || x.status === 'falhou'; })
+      .filter(function (p, i, l) { return l.indexOf(p) === i; });
+    if (!faltam.length) return;
+    var minhas = {};
+    faltam.forEach(function (p) { historicoPorPedido[p] = minhas[p] = { status: 'carregando', entradas: [] }; });
+    var aindaValem = function () { return faltam.filter(function (p) { return historicoPorPedido[p] === minhas[p]; }); };
+    servidor('lancHistorico', [faltam, 0]).then(function (r) { guardarHistorico(aindaValem(), r.historico); atualizar(); })
+      .catch(function () { aindaValem().forEach(function (p) { historicoPorPedido[p] = { status: 'falhou', entradas: [] }; }); atualizar(); });
+  }
+  function guardarHistorico(pedidos, entradas) {
+    pedidos.forEach(function (p) { historicoPorPedido[p] = { status: 'ok', entradas: entradas.filter(function (x) { return x.pedido === p; }) }; });
+  }
+  function conferirNumero(texto) {
+    var n = Number(String(texto).replace(/[.\s]/g, ''));
+    if (estado.edicao || String(n).length !== R.DIGITOS.manifesto || (numerosConferidos[n] && numerosConferidos[n].status !== 'falhou')) return;
+    numerosConferidos[n] = { status: 'carregando' };
+    servidor('lancHistorico', [[], n]).then(function (r) { numerosConferidos[n] = { status: 'ok', noApp: r.noApp, naPlanilha: r.naPlanilha }; atualizar(); })
+      .catch(function () { numerosConferidos[n] = { status: 'falhou' }; });
+  }
+
+  function historicoAtual() {
+    return Object.keys(historicoPorPedido).reduce(function (l, p) { return l.concat(historicoPorPedido[p].entradas); }, []);
+  }
+  function numerosUsados() {
+    var l = dados.lancamentos.map(function (r) { return r.numero; });
+    fila.forEach(function (t) { if (t.tipo === 'salvar' && t.status === 'enviando') l.push(t.numero); });
+    Object.keys(numerosConferidos).forEach(function (n) { if (numerosConferidos[n].noApp || numerosConferidos[n].naPlanilha) l.push(Number(n)); });
+    return l;
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  function h(tag, attrs, filhos) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'texto') el.textContent = attrs[k];
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] !== null) el.setAttribute(k, attrs[k]);
+    });
+    [].concat(filhos || []).forEach(function (f) { if (f) el.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
+    return el;
+  }
+  function juntar(pai, filhos) { filhos.forEach(function (e) { pai.appendChild(e); }); }
+  var DESENHOS = {
+    cadeado: 'M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+    alerta: 'M12 4 2.8 20h18.4z M12 10v4.5 M12 17.4v.1',
+    certo: 'M5 12.5 10 17.5 19 7'
+  };
+  function icone(nome) {
+    var ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), traco = document.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'icone'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    traco.setAttribute('d', DESENHOS[nome]);
+    svg.appendChild(traco);
+    return svg;
+  }
+  /** Troca o conteúdo por ícone e texto; sem texto, fica vazio. */
+  function comIcone(el, nome, texto) {
+    el.textContent = '';
+    if (texto) { el.appendChild(icone(nome)); el.appendChild(document.createTextNode(texto)); }
+  }
+  /** Uma seção que recolhe. @param x {classe, aberto, chave (para o foco voltar), titulo, apoio (2ª linha), quantidade} */
+  function recolhivel(x, filhos) {
+    return h('details', { 'class': 'recolher ' + (x.classe || ''), open: x.aberto ? '' : null }, [
+      h('summary', { 'data-foco': x.chave }, [
+        h('span', { 'class': 'recolher-titulo' }, [x.titulo, x.apoio ? h('small', { texto: x.apoio }) : null]),
+        x.quantidade === undefined ? null : h('span', { 'class': 'recolher-qtd', texto: String(x.quantidade) })
+      ]),
+      h('div', { 'class': 'recolher-corpo' }, filhos)
+    ]);
+  }
+  function botao(texto, aoClicar, classe) { return h('button', { type: 'button', 'class': 'btn ' + (classe || 'leve pequeno'), texto: texto, onclick: aoClicar }); }
+  function kg(n) { return n.toLocaleString('pt-BR') + ' kg'; }
+  // nos totais do dia o peso vai em toneladas (36,9 t); abaixo de 100 kg continua em kg
+  function ton(n) { return n < 100 ? kg(R.arred(n)) : (n / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' t'; }
+  var milhar = R.milhar;
+  function numTexto(n) {
+    if (n === null) return '';
+    var x = R.arred(n), p = (x % 1 ? x.toFixed(2) : String(x)).split('.');
+    return milhar(p[0]) + (p[1] ? ',' + p[1] : '');
+  }
+  /** Como o frete aparece no campo, sempre com centavos. A leitura do número é a mesma (R.lerNumero). */
+  function valorNoCampo(n) { return n === null ? '' : R.moeda(n).replace(/^[^0-9-]+/, ''); }
+  /** Termina com ponto o texto de um erro que vai ser seguido de outra frase. */
+  function frase(t) { t = String(t || '').trim(); return !t || /[.!?…]$/.test(t) ? t : t + '.'; }
+  function conta() { return CONTA; }
+  function ehMotoboy() { return !!estado.motorista && estado.motorista.tipoVeiculo === 'MOTO'; }
+  /** Carro da frota da casa: só pedidos e peso; não há tipo de cobrança, valor nem frete. */
+  function ehFrota() { return !!estado.motorista && estado.motorista.frota === true; }
+
+  // ── cálculo ────────────────────────────────────────────────────────────
+  /** Tipo e valor que valem para o pedido: o que foi mudado nele ou, se nada, o que vem da forma de cobrança. */
+  function efetivo(i, pesoEntrega) {
+    if (ehFrota()) return { tipo: '', custoTexto: '', herda: false, obs: '', categoria: '', solicitante: '' };
+    var tipo = i.tipoManual || (estado.forma === 'PESO' ? R.sugerirTipo(pesoEntrega || i.peso, ehMotoboy()) : estado.forma);
+    var daTarifa = i.custoManual === null && estado.tarifas[tipo] !== undefined;
+    var custoTexto = i.custoManual !== null ? i.custoManual : daTarifa ? estado.tarifas[tipo] : '';
+    // valor da tarifa alterada: a observação é a que foi dada uma vez na forma de cobrança
+    var herda = daTarifa && R.lerNumero(custoTexto) !== R.custoPadrao(tipo, ehMotoboy());
+    var j = herda ? estado.justificativas[tipo] : i;
+    return { tipo: tipo, custoTexto: custoTexto, herda: herda, obs: j.obs, categoria: j.categoria, solicitante: j.solicitante };
+  }
+  function tiposComTarifa() { return ehMotoboy() ? ['ENTREGA'] : ['TONELADA', 'ENTREGA']; }
+  /** A tarifa passa pelas mesmas regras de um pedido (limite, conta autorizada e observação). */
+  function avaliarTarifa(tipo) {
+    var j = estado.justificativas[tipo];
+    return R.avaliarItem({ pedido: 0, peso: tipo === 'TONELADA' ? 1000 : 1, tipo: tipo, custo: R.lerNumero(estado.tarifas[tipo]), obs: j.obs, categoria: j.categoria, solicitante: j.solicitante },
+      { motoboy: ehMotoboy(), conta: conta() });
+  }
+  function problemasDaForma() {
+    if (estado.forma === 'PESO') return tiposComTarifa().reduce(function (l, t) { return l.concat(avaliarTarifa(t).problemas); }, []);
+    return R.podeEscolherTipo(estado.forma, 'TONELADA', conta()) ? []
+      : [{ campo: 'conta', texto: 'Só a conta ' + R.REGRAS.contaAcimaDoMaximo + ' pode lançar Noturna e Interestadual.' }];
+  }
+
+  /** Pedidos do mesmo cliente e endereço, pelo bot: [[pedido, ...]]. O servidor confere de novo ao salvar. */
+  function juntosDoBot() { var p = prazosDoLancamento(); return p.juntos || []; }
+  function entregasAtuais() { return R.entregasDosItens(estado.itens.map(function (i) { return { pedido: i.pedido, peso: i.peso, junto: i.junto }; }), juntosDoBot()); }
+  function calcular() {
+    var entregas = entregasAtuais();
+    var reg = estado.edicao && estado.edicao.registro, efetivos = estado.itens.map(function (i, n) { return efetivo(i, entregas[n].peso); });
+    var entrada = {
+      numero: estado.manifesto.numero, data: estado.manifesto.data, motorista: estado.motorista,
+      itens: estado.itens.map(function (i, n) {
+        var e = efetivos[n];
+        return { pedido: i.pedido, peso: i.peso, tipo: e.tipo, custo: R.lerNumero(e.custoTexto), obs: e.obs, categoria: e.categoria, solicitante: e.solicitante,
+          repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, retirarErro: i.retirarErro, junto: Number(i.junto) || 0 };
+      }),
+      frete: estado.freteEditado ? R.lerNumero(estado.frete) : undefined,
+      motivoViagem: estado.motivoViagem, motivoAlteracao: estado.edicao ? estado.edicao.motivo : ''
+    };
+    var c = R.avaliarLancamento(entrada, { conta: CONTA, hoje: hojeISO(), anterior: reg, historico: historicoAtual(), numerosUsados: numerosUsados(), juntos: juntosDoBot() });
+    c.entrada = entrada;
+    c.avaliados.forEach(function (a, n) { a.item.herda = efetivos[n].herda; a.item.custoTexto = efetivos[n].custoTexto; });
+    var conferido = numerosConferidos[c.manifesto.numero];
+    if (!reg && conferido && conferido.naPlanilha) {
+      c.manifesto.problemas = [{ campo: 'manifesto', texto: 'Este manifesto já está na ENTREGA & TONELADA 2. Lançá-lo aqui contaria o frete duas vezes.' }];
+      c.errosManifesto = c.manifesto.problemas.concat(c.errosManifesto.filter(function (p) { return p.campo !== 'manifesto'; }));
+    }
+    if (!estado.responsavel) {
+      var semResponsavel = { campo: 'responsavel', texto: 'Escolha o responsável pelo lançamento.' };
+      c.manifesto.problemas = c.manifesto.problemas.concat(semResponsavel);
+      c.errosManifesto.push(semResponsavel);
+    }
+    // um código fictício vale um manifesto por data (o servidor confere de novo)
+    var usadoEm = estado.motorista && ehProvisorio(estado.motorista) ? ficticioEmUso(estado.motorista.placa, estado.manifesto.data, c.manifesto.numero) : 0;
+    if (usadoEm) {
+      var repetido = { campo: reg ? 'data' : 'manifesto', texto: estado.motorista.placa + ' já está no manifesto ' + milhar(usadoEm) + ' nesta data. Escolha outro código ou troque o motorista daquele.' };
+      c.manifesto.problemas = c.manifesto.problemas.concat(repetido);
+      c.errosManifesto.push(repetido);
+    }
+    // trocar só o responsável também é uma alteração
+    if (reg && estado.responsavel !== reg.responsavel && R.explicacaoValida(estado.edicao.motivo, 'simples')) c.errosEdicao = c.errosEdicao.filter(function (p) { return p.texto !== 'Nada foi alterado neste manifesto.'; });
+    // alteração que não é só a troca do fictício precisa dizer o que aconteceu, para a base do mês
+    if (reg && c.mudancas && !R.soTrocaDeProvisorio(reg, c, estado.motorista, estado.responsavel)) c.errosEdicao = c.errosEdicao.concat(R.problemaDoTipoDeErro(estado.edicao.categoria));
+    if (reg) c.errosEdicao = c.errosEdicao.concat(problemaDeQuem(estado.edicao.quem, 'alterando'));
+    c.programacao = reg ? [] : problemasDaProgramacao(estado.programacao);
+    c.errosManifesto = c.errosManifesto.concat(c.programacao);
+    if (estado.novo.pedido || estado.novo.peso) c.errosManifesto.push({ campo: 'novoPedido', texto: 'Há um pedido digitado e não adicionado. Toque em "Adicionar pedido" ou apague.' });
+    return c;
+  }
+
+  // ── foco do teclado ────────────────────────────────────────────────────
+  var trocandoDeEtapa = false;
+  /** O que identifica um controle depois de a lista ser montada de novo: o cartão em que ele está e o que ele é. */
+  function marcaDoFoco(el) {
+    var cartao = el.closest('[data-chave], [data-registro], [data-item], [data-excluir], [data-repetido]');
+    // pedido é reconhecido pelo número, não pela posição: depois de remover um, o seguinte não pode herdar o foco
+    var onde = !cartao ? '' : cartao.getAttribute('data-chave') || (cartao.hasAttribute('data-item') ? cartao.getAttribute('aria-label') : '') ||
+      cartao.getAttribute('data-excluir') || cartao.getAttribute('data-registro') || cartao.getAttribute('data-repetido') || '';
+    return onde + '#' + (el.getAttribute('data-foco') || el.getAttribute('data-campo') || el.getAttribute('data-etapa') || el.id || el.textContent.trim());
+  }
+  /**
+   * Monta de novo uma parte da tela sem perder o lugar de quem usa teclado: o foco volta ao mesmo controle. Se ele
+   * deixou de existir, vai para um título (nunca para outro botão: um Enter repetido não pode agir em outra coisa,
+   * nem para um campo, que no celular abriria o teclado).
+   */
+  function mantendoFoco(raizes, montar, reserva) {
+    var ativo = document.activeElement;
+    var dentro = !!ativo && ativo !== document.body && raizes.some(function (r) { return r && r.contains(ativo); });
+    var marca = dentro ? marcaDoFoco(ativo) : '';
+    montar();
+    if (!dentro || trocandoDeEtapa || (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected)) return;
+    var candidatos = raizes.reduce(function (l, r) {
+      return r ? l.concat([].slice.call(r.querySelectorAll('button, input, select, textarea, summary, a[href]'))) : l;
+    }, []);
+    var usavel = function (e) { return !e.disabled && e.offsetParent !== null; };
+    var achar = function (m) { return candidatos.filter(function (e) { return usavel(e) && marcaDoFoco(e) === m; })[0]; };
+    // quem chegou ao topo (ou ao fim) da fila fica no botão do sentido contrário
+    var alvo = achar(marca) || (/#(subir|descer)$/.test(marca) ? achar(marca.replace(/(subir|descer)$/, function (s) { return s === 'subir' ? 'descer' : 'subir'; })) : null);
+    if (!alvo) {
+      alvo = (reserva && $(reserva)) || $('titulo');
+      if (alvo && !alvo.hasAttribute('tabindex')) alvo.setAttribute('tabindex', '-1');
+    }
+    if (alvo) alvo.focus({ preventScroll: true });
+  }
+
+  // ── campos ─────────────────────────────────────────────────────────────
+  var seq = 0, desmontando = false;
+  /** @param extra {antes, depois: unidade escrita dentro da caixa; guia: valor → {texto, tom} mostrado embaixo} */
+  function campo(rotulo, controle, nome, obrigatorio, classe, extra) {
+    var id = 'c' + (++seq);
+    controle.id = id; controle.setAttribute('data-campo', nome); controle.setAttribute('aria-describedby', id + 'e');
+    var x = extra || {}, caixa = controle, guia = null;
+    if (x.antes || x.depois) {
+      caixa = h('span', { 'class': 'com-unidade' + (x.antes ? ' tem-antes' : '') + (x.depois ? ' tem-depois' : '') }, [
+        x.antes ? h('span', { 'class': 'unidade antes', 'aria-hidden': 'true', texto: x.antes }) : null, controle,
+        x.depois ? h('span', { 'class': 'unidade depois', 'aria-hidden': 'true', texto: x.depois }) : null
+      ]);
+    }
+    if (x.guia) {
+      guia = h('span', { 'class': 'guia', id: id + 'g', 'data-guia': nome, 'aria-live': 'polite' });
+      controle.setAttribute('aria-describedby', id + 'g ' + id + 'e');
+      var orientar = function () { var g = x.guia(controle.value); guia.textContent = g.texto; guia.className = 'guia' + (g.tom ? ' ' + g.tom : ''); };
+      controle.addEventListener('input', orientar);
+      controle.addEventListener('blur', orientar);
+      orientar();
+    }
+    return h('div', { 'class': 'campo ' + (classe || ''), 'data-bloco': nome }, [
+      h('label', { 'for': id, 'class': obrigatorio ? 'obrig' : '', texto: rotulo }), caixa, guia,
+      h('span', { 'class': 'erro-campo', id: id + 'e', 'data-erro': nome })
+    ]);
+  }
+  // Nenhuma orientação corta o que foi digitado: um número com dígito a mais precisa aparecer, não sumir.
+  function soDigitos(v) { return v.replace(/\D/g, ''); }
+  /** Pedido e manifesto são inteiros: o ponto pode ser recolocado sempre. */
+  function mascaraInteiro(v) { return milhar(soDigitos(v)); }
+  /**
+   * Peso e dinheiro definem pagamento: o ponto só é recolocado quando a pessoa digita ou apaga um dígito num valor que
+   * já estava bem escrito. Ponto digitado ou texto colado ("144.8") ficam como estão, para o aviso aparecer em vez de
+   * o número virar 1.448.
+   */
+  function mascaraValor(v, antes, ev) {
+    var tipo = ev && ev.inputType ? ev.inputType : '';
+    var mexeuEmDigito = /^delete/.test(tipo) || (tipo === 'insertText' && /^\d+$/.test(ev.data || ''));
+    if (!mexeuEmDigito || !/^(\d{1,3}(\.\d{3})*|\d*)(,\d{0,2})?$/.test(antes)) return v;
+    var limpo = v.replace(/\./g, '');
+    if (!/^\d*(,\d{0,2})?$/.test(limpo)) return v;
+    var partes = limpo.split(',');
+    return milhar(partes[0]) + (partes.length > 1 ? ',' + partes[1] : '');
+  }
+  function mascaraPlaca(v) {
+    var p = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+    return p.length > 3 ? p.slice(0, 3) + '-' + p.slice(3) : p;
+  }
+  function guiaDigitos(quantos) {
+    return function (v) {
+      var n = soDigitos(v).length;
+      if (!n) return { texto: 'São ' + quantos + ' dígitos.' };
+      if (n === quantos) return { texto: '✓ ' + quantos + ' dígitos', tom: 'ok' };
+      return { texto: n + ' de ' + quantos + ' dígitos', tom: n > quantos ? 'atencao' : '' };
+    };
+  }
+  /** Mostra como o peso foi entendido e como ele será cobrado. */
+  function guiaPeso(v) {
+    if (!v.trim()) return { texto: 'Em quilos. Ex.: 120 ou 2.500' };
+    var n = R.lerNumero(v);
+    if (!(n > 0)) return { texto: 'Use vírgula para decimais. Ex.: 2.500 ou 120,5', tom: 'atencao' };
+    var cobranca = estado.forma !== 'PESO' ? '' : ' · cobrança por ' + (R.sugerirTipo(n, ehMotoboy()) === 'TONELADA' ? 'tonelada' : 'entrega');
+    return { texto: '✓ ' + kg(n) + cobranca, tom: 'ok' };
+  }
+  /** Troca o texto mantendo o cursor depois do mesmo caractere (os separadores não contam). */
+  function aplicarMascara(el, novo) {
+    if (novo === el.value) return;
+    var focado = document.activeElement === el && el.selectionStart !== null;
+    var quantos = focado ? el.value.slice(0, el.selectionStart).replace(/[.-]/g, '').length : 0;
+    el.value = novo;
+    if (!focado) return;
+    var i = 0;
+    for (var vistos = 0; i < novo.length && vistos < quantos; i++) if (!/[.-]/.test(novo.charAt(i))) vistos++;
+    el.setSelectionRange(i, i);
+  }
+
+  function entrada(obj, chave, attrs, aoMudar) {
+    var daTag = Object.assign({ autocomplete: 'off' }, attrs);
+    delete daTag.mascara;
+    var el = h(attrs && attrs.linhas ? 'textarea' : 'input', daTag);
+    el.value = obj[chave];
+    var antes = el.value;
+    el.addEventListener('input', function (ev) {
+      if (attrs && attrs.mascara) aplicarMascara(el, attrs.mascara(el.value, antes, ev));
+      antes = el.value;
+      obj[chave] = el.value; if (aoMudar) aoMudar(); atualizar();
+    });
+    el.addEventListener('blur', function () { if (el.isConnected && !desmontando) { el.dataset.visitado = '1'; atualizar(); } });
+    return el;
+  }
+  function escolha(obj, chave, opcoes, vazio, aoMudar) {
+    var opcao = function (o) { return h('option', { value: o[0], texto: o[1] }); };
+    var el = h('select', {}, (vazio ? [h('option', { value: '', texto: vazio })] : []).concat(opcoes.map(function (o) {
+      return o.grupo ? h('optgroup', { label: o.grupo }, o.opcoes.map(function (x) { return opcao([x, x]); })) : opcao(o);
+    })));
+    el.value = obj[chave];
+    el.addEventListener('change', function () { obj[chave] = el.value; el.dataset.visitado = '1'; if (aoMudar) aoMudar(); atualizar(); });
+    return el;
+  }
+  function pares(lista) { return lista.map(function (x) { return [x, x]; }); }
+
+  /** Marca cada campo do bloco. O erro só aparece depois que a pessoa passou pelo campo ou tentou avançar. */
+  function marcarCampos(raiz, problemas) {
+    raiz.querySelectorAll('[data-campo]').forEach(function (el) {
+      var p = problemas.filter(function (x) { return x.campo === el.getAttribute('data-campo'); })[0];
+      var mostrar = !!p && (estado.tentou || el.dataset.visitado === '1');
+      el.setAttribute('aria-invalid', mostrar ? 'true' : 'false');
+      el.closest('.campo').querySelector('.erro-campo').textContent = mostrar ? p.texto + (p.provisoria ? ' (regra provisória)' : '') : '';
+    });
+  }
+
+  /** Observação (e, acima do teto, categoria e solicitante): usada nos pedidos e nas tarifas. */
+  function blocoJustificativa(obj, rotuloObs) {
+    return h('div', { 'class': 'extra', 'data-parte': 'obs', hidden: '' }, [
+      h('div', { 'data-parte': 'obsPorque' }),
+      h('div', { 'class': 'campos' }, [
+        campo('Categoria', escolha(obj, 'categoria', pares(CATEGORIAS_OBS), 'Escolha…'), 'categoria', true, 'so-detalhada'),
+        campo('Quem solicitou ou combinou', entrada(obj, 'solicitante', { maxlength: 80 }), 'solicitante', true, 'so-detalhada'),
+        campo(rotuloObs, entrada(obj, 'obs', { linhas: true, maxlength: 300, placeholder: 'Ex.: entrega em zona rural, fora da rota do dia' }), 'obs', true, 'larga')
+      ])
+    ]);
+  }
+  /** Mostra o bloqueio por conta e o pedido de observação de um pedido ou de uma tarifa. */
+  function atualizarJustificativa(el, a, mostrar) {
+    var parte = function (n) { return el.querySelector('[data-parte="' + n + '"]'); };
+    var barrado = a.problemas.filter(function (p) { return p.campo === 'conta'; })[0];
+    parte('bloqueio').hidden = !barrado;
+    comIcone(parte('bloqueio'), 'cadeado', barrado ? barrado.texto : '');
+    parte('obs').hidden = !mostrar;
+    if (!mostrar) return;
+    var porque = parte('obsPorque');
+    porque.textContent = '';
+    a.motivosObs.forEach(function (x) {
+      porque.appendChild(h('div', {}, [h('b', { texto: x.texto + ' ' }), x.provisoria ? h('span', { 'class': 'prov', texto: 'regra provisória' }) : null]));
+    });
+    el.querySelectorAll('.so-detalhada').forEach(function (x) { x.hidden = !a.acimaDoMaximo; });
+  }
+
+  // ── passos ─────────────────────────────────────────────────────────────
+  function cabecalho(titulo, ajuda) {
+    var nomes = ehFrota() ? [[1, 'Motorista'], [3, 'Manifesto']] : [[1, 'Motorista'], [2, 'Cobrança'], [3, 'Manifesto'], [4, 'Resumo']];
+    return [
+      // no celular, a fila mostra uma etapa só enquanto não há outra já visitada para onde voltar
+      h('ol', { 'class': 'passos' + (estado.passo === 1 && !estado.edicao && !(estado.alcancado > 1) ? ' compacto' : ''), 'aria-label': 'Etapas' }, nomes.map(function (e, i) {
+        var etapa = e[0], n = e[1], texto = (i + 1) + '. ' + n;
+        var visitada = etapa !== estado.passo && etapa <= Math.max(estado.alcancado || 1, estado.passo);
+        return h('li', { 'class': etapa < estado.passo ? 'feito' : '', 'aria-current': etapa === estado.passo ? 'step' : null }, [
+          visitada ? h('button', { type: 'button', 'data-etapa': etapa, title: 'Ir para ' + n, texto: texto, onclick: function () { irParaEtapa(etapa); } }) : h('span', { texto: texto })
+        ]);
+      })),
+      h('h1', { texto: titulo, tabindex: '-1', id: 'titulo' }), h('p', { 'class': 'ajuda', texto: ajuda })
+    ];
+  }
+  /** O provisório não tem placa nem tipo de veículo: nada de separador sobrando. */
+  function descreverMotorista(m) { return [m.nome, m.placa, m.tipoVeiculo].filter(Boolean).join(' · '); }
+  function dadosMotorista() {
+    var m = estado.motorista;
+    return descreverMotorista(m);
+  }
+
+  // 1. Motorista
+  function escolherMotorista(m) {
+    var eraMotoboy = ehMotoboy(), tinha = !!estado.motorista;
+    estado.motorista = m; estado.mensagem = ''; estado.cadastro = null;
+    if (!tinha || eraMotoboy !== ehMotoboy()) {
+      estado.tarifas = { ENTREGA: numTexto(R.custoPadrao('ENTREGA', ehMotoboy())), TONELADA: numTexto(R.custoPadrao('TONELADA')) };
+      estado.justificativas = { ENTREGA: justificativaVazia(), TONELADA: justificativaVazia() };
+    }
+    if (estado.edicao) { freteSegueSoma(); ir(3); return; }
+    if (typeof estado.base !== 'string') estado.base = conteudo(estado);
+    // frota não tem cobrança: vai direto ao manifesto, com a última rota do carro já sugerida
+    if (m.frota && !estado.programacao.rota && ((dados.rotasFrota || {})[m.placa])) { estado.programacao.rota = dados.rotasFrota[m.placa]; estado.programacao.rotaSugerida = true; }
+    ir(m.frota ? 3 : 2);
+  }
+
+  /** Minúsculas e sem acento, para "jose" achar "JOSÉ". */
+  function semAcento(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function soLetrasENumeros(t) { return t.replace(/[^a-z0-9]/g, ''); }
+  /** Cada palavra digitada precisa estar no nome, na placa ou no tipo de veículo. Na placa, o traço é opcional. */
+  function motoristaCombina(mt, termos) {
+    var texto = semAcento([mt.nome, mt.placa, mt.tipoVeiculo].join(' ')), placa = soLetrasENumeros(semAcento(mt.placa));
+    return termos.every(function (t) {
+      var junto = soLetrasENumeros(t);
+      return texto.indexOf(t) >= 0 || (!!junto && placa.indexOf(junto) >= 0);
+    });
+  }
+
+</script>

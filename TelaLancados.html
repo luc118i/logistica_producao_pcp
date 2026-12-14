@@ -1,0 +1,474 @@
+<script>
+  // ── os manifestos da data do topo ──
+  var doDia = { data: '', status: 'ok', erro: '', vez: 0 };
+  var refazerLancados = function () {};
+  function carregarDoDia() {
+    var vez = ++doDia.vez, data = dataRota;
+    doDia.data = data; doDia.status = 'carregando'; doDia.erro = '';
+    if (naListaDeLancados()) refazerLancados();
+    servidor('lancDaData', [data]).then(function (l) {
+      if (vez !== doDia.vez) return;
+      l.forEach(guardarRegistro);
+      doDia.status = 'ok';
+      if (naListaDeLancados()) refazerLancados();
+    }).catch(function (e) {
+      if (vez !== doDia.vez) return;
+      doDia.status = 'falhou'; doDia.erro = e.message;
+      if (naListaDeLancados()) refazerLancados();
+    });
+  }
+
+  var verExcluidos = false;
+  /** Entregas da frota com o número buscado: ficam na Programação, não em Editar lançado. */
+  var buscaFrota = { q: '', status: '', lista: [] };
+  function abrirNaProgramacao(data) {
+    estado.busca = '';
+    if (data !== dataRota) mudarDataDaRota(data);
+    estado.aba = 'programacao'; estado.cadastro = null; estado.mensagem = ''; prog.form = null; desenhar(); carregarProgramacao();
+  }
+  var refazerMotoristas = function () {};
+  function listaDeMotoristas(m) {
+    var busca = entrada(estado, 'buscaMotorista', { type: 'search', placeholder: 'Nome, placa ou tipo de veículo' }, function () { filtrar(); });
+    var contagem = h('p', { 'class': 'meta', role: 'status' }), caixa = h('div');
+    var marcando = !estado.edicao, jaEsta = h('p', { 'class': 'meta' });
+    m.appendChild(h('div', { 'class': 'campos solto' }, [campo('Pesquisar motorista', busca, 'buscaMotorista', false)]));
+    juntar(m, [contagem, jaEsta, caixa]);
+    function filtrar() { mantendoFoco([caixa], montarMotoristas, 'tituloMarcar'); }
+    function montarMotoristas() {
+      var termos = semAcento(estado.buscaMotorista).split(/\s+/).filter(Boolean);
+      // na escolha para a fila, o provisório fica de fora (tem botão próprio); na troca de motorista, é uma opção como as outras
+      var todos = marcando ? dados.motoristas.filter(function (mt) { return !ehProvisorio(mt); }) : dados.motoristas;
+      if (marcando) mostrarProvisorio();
+      var combinam = todos.filter(function (mt) { return motoristaCombina(mt, termos); });
+      var espera = marcando && !semFila() ? esperando() : [];
+      var naFila = function (mt) { return espera.some(function (x) { return mesmoMotorista(x, mt); }); };
+      // na fila de chegada, só quem ainda não foi gerado na data; pela busca, quem já foi aparece com o aviso
+      var doDiaLista = marcando ? roteirizadosDoDia() : [];
+      var gerado = function (mt) { return marcando ? manifestosDoDia(mt, doDiaLista) : []; };
+      var mostrar = function (mt) { return !naFila(mt) && (termos.length || !gerado(mt).length); };
+      var achados = combinam.filter(mostrar);
+      var repetidos = termos.length ? combinam.filter(naFila) : [];
+      // a frota da casa vem da lista de placas da CONFIG; só no lançamento novo. Como os outros, pode entrar na fila de chegada
+      var todaFrota = estado.edicao ? [] : (dados.frota || []).map(function (p) { return { nome: SESSAO.nomeFrota, placa: p, tipoVeiculo: '', frota: true }; })
+        .filter(function (mt) { return motoristaCombina(mt, termos); });
+      var frotaNaFila = todaFrota.filter(naFila), daFrota = todaFrota.filter(mostrar);
+      var ocultos = termos.length ? 0 : combinam.concat(todaFrota).filter(function (mt) { return !naFila(mt) && gerado(mt).length; }).length;
+      var notaGerado = function (mt) { var g = gerado(mt); return g.length ? h('div', { 'class': 'meta', texto: 'Já gerado nesta data: manifesto ' + g.map(milhar).join(', ') + '.' }) : null; };
+      jaEsta.hidden = !repetidos.length && !frotaNaFila.length;
+      jaEsta.textContent = 'Já na fila: ' + repetidos.concat(frotaNaFila).map(function (mt) {
+        return tituloDoMotorista(mt) + ' (' + (espera.map(function (x) { return x.nome + '|' + x.placa; }).indexOf(mt.nome + '|' + mt.placa) + 1) + 'º)';
+      }).join(', ');
+      caixa.textContent = '';
+      contagem.hidden = (!termos.length && !ocultos) || !dados.motoristas.length;
+      contagem.textContent = termos.length ? achados.length + ' de ' + todos.length + ' motoristas'
+        : (ocultos === 1 ? '1 carro já gerado nesta data não aparece' : ocultos + ' carros já gerados nesta data não aparecem') + '. Para gerar de novo, pesquise pelo nome ou placa.';
+      if (!dados.motoristas.length) {
+        caixa.appendChild(h('p', { 'class': 'meta', texto: carga.status === 'carregando' ? 'Buscando os motoristas…' : 'Nenhum motorista no cadastro.' }));
+      } else if (!achados.length && !repetidos.length && !todaFrota.length) {
+        caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhum motorista encontrado. Confira o que foi digitado antes de adicionar um novo.' }));
+      }
+      daFrota.forEach(function (mt) {
+        var podeMarcar = marcando && !semFila();
+        var marcar = botao('+ Na fila', function () { estado.buscaMotorista = ''; busca.value = ''; mudarFila('lancFilaMarcar', mt); }, 'leve pequeno');
+        marcar.setAttribute('data-foco', 'frotafila:' + mt.placa); marcar.hidden = !podeMarcar;
+        marcar.disabled = chegada.data !== dataRota || chegada.status === 'carregando';
+        var lancar = botao('Lançar entrega', function () { estado.buscaMotorista = ''; busca.value = ''; escolherMotorista(mt); }, 'primario pequeno');
+        lancar.setAttribute('data-foco', 'frota:' + mt.placa);
+        caixa.appendChild(h('div', { 'class': 'caixa', 'data-motorista': mt.placa }, [h('div', { 'class': 'linha-motorista' }, [
+          h('div', {}, [h('h2', { texto: mt.placa }), h('div', { 'class': 'meta', texto: 'Frota da casa · sem frete' }), notaGerado(mt)]),
+          h('div', { 'class': 'acoes' }, [marcar, lancar])
+        ])]));
+      });
+      achados.forEach(function (mt) {
+        var atual = !!estado.edicao && estado.motorista.placa === mt.placa && estado.motorista.nome === mt.nome;
+        var marca = marcando && !semFila();
+        var cartao = h('button', { type: 'button', 'class': 'caixa escolha', 'data-motorista': mt.placa, 'data-foco': 'motorista:' + mt.nome + '|' + mt.placa, onclick: function () {
+          if (!marca) { escolherMotorista(mt); return; }
+          estado.buscaMotorista = ''; busca.value = '';
+          mudarFila('lancFilaMarcar', mt);
+        } }, [h('div', { 'class': 'linha-motorista' }, [
+          h('div', {}, [h('h2', { texto: mt.nome + (atual ? ' (atual)' : '') }), h('div', { 'class': 'meta', texto: (mt.placa || 'sem placa') + ' · ' + (mt.tipoVeiculo || 'sem tipo de veículo') + capacidadeDe(mt) }), notaGerado(mt)]),
+          marca ? h('span', { 'class': 'marcar', texto: '+ Marcar chegada' }) : null
+        ])]);
+        cartao.disabled = marca && (chegada.data !== dataRota || chegada.status === 'carregando');
+        var usado = !atual && ehProvisorio(mt) ? ficticioEmUso(mt.placa, estado.edicao ? estado.manifesto.data : dataRota, estado.edicao ? estado.edicao.registro.numero : 0) : 0;
+        if (usado) { cartao.disabled = true; cartao.appendChild(h('div', { 'class': 'meta', texto: 'Em uso no manifesto ' + milhar(usado) + ' nesta data.' })); }
+        caixa.appendChild(cartao);
+      });
+    }
+    refazerMotoristas = filtrar;
+    filtrar();
+  }
+
+  // Edição de um manifesto lançado
+  /** Prepara um item salvo para edição. O que segue a tabela continua automático; o que foi mudado fica como estava. */
+  function itemParaEdicao(i, motoboy, pesoEntrega) {
+    var tipoTabela = R.sugerirTipo(pesoEntrega || i.peso, motoboy), junto = Number(i.junto) || 0;
+    // o pedido que ia junto com outro segue o tipo e o valor do primeiro: não guarda tipo nem valor próprios
+    return { pedido: i.pedido, peso: i.peso, original: true, junto: junto ? String(junto) : '',
+      tipoManual: !junto && i.tipo !== tipoTabela ? i.tipo : null,
+      custoManual: !junto && i.custo !== R.custoPadrao(i.tipo, motoboy) ? numTexto(i.custo) : null,
+      obs: i.obs, categoria: i.categoria, solicitante: i.solicitante, repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto };
+  }
+  function estadoDeEdicao(reg) {
+    var motoboy = reg.motorista.tipoVeiculo === 'MOTO', estado = estadoNovo();
+    estado.edicao = { registro: reg, motivo: '', categoria: '', quem: '' };
+    estado.motorista = reg.motorista;
+    estado.responsavel = reg.responsavel;
+    estado.manifesto = { numero: milhar(reg.numero), data: reg.data };
+    estado.tarifas = { ENTREGA: numTexto(R.custoPadrao('ENTREGA', motoboy)), TONELADA: numTexto(R.custoPadrao('TONELADA')) };
+    estado.justificativas = { ENTREGA: justificativaVazia(), TONELADA: justificativaVazia() };
+    var entregas = R.entregasDosItens(reg.itens, []);
+    estado.itens = reg.itens.map(function (i, n) { return itemParaEdicao(i, motoboy, entregas[n].peso); });
+    estado.motivoViagem = reg.motivoViagem;
+    estado.base = conteudo(estado);
+    return estado;
+  }
+  function editar(reg, comAdicional) {
+    if (R.bloqueioDeEdicao(reg)) return;
+    estado = estadoDeEdicao(reg);
+    consultarPedidos(reg.itens.map(function (i) { return i.pedido; }), true);
+    // "Adicionar frete adicional" no cartão: abre direto na etapa do frete, com o campo do adicional
+    if (comAdicional) { estado.adicionalAberto = true; ir(4); return; }
+    ir(3);
+  }
+  /** Só a conta autorizada coloca o frete acima da soma dos pedidos (o servidor confere de novo). */
+  function podeAdicional() { return R.REGRAS.contaAcimaDoMaximo === String(conta() || '').trim().toLowerCase(); }
+  function sairDaEdicao() { estado = estadoNovo(); estado.aba = 'lancados'; ir(1); }
+
+  function cancelarManifesto() {
+    var reg = estado.edicao.registro, motivo = estado.edicao.cancelamento.motivo;
+    var pedido = estado.edicao.cancelamento;
+    if (problemasDaExclusao(reg, pedido).length || !CONTA) { mostrarPendencia(); return; }
+    enfileirarExclusao(reg, motivo, pedido.categoria, pedido.quem, copiar(estado));
+    sairDaEdicao();
+  }
+
+  function blocoCancelamento() {
+    var ed = estado.edicao, reg = ed.registro;
+    if (!ed.cancelamento) {
+      return h('div', { 'class': 'mt-6' }, [botao('Excluir manifesto', function () {
+        ed.cancelamento = { motivo: '', categoria: '', quem: '' }; estado.tentou = false; desenhar(); $('caixaCancelar').querySelector('select').focus();
+      }, 'perigo')]);
+    }
+    return h('section', { 'class': 'caixa com-erro mt-6', id: 'caixaCancelar' }, [
+      h('h2', { texto: 'Excluir o manifesto ' + milhar(reg.numero) + '?' }),
+      h('p', { texto: 'Como está salvo: ' + reg.motorista.nome + ', ' + reg.itens.length + (reg.itens.length === 1 ? ' pedido' : ' pedidos') + ', frete de ' + R.moeda(reg.frete) + '. As linhas deste manifesto saem da ENTREGA & TONELADA 2 e ficam no histórico. Mudanças ainda não salvas são descartadas. O número não poderá ser usado de novo, e não dá para desfazer.' }),
+      h('div', { 'class': 'campos' }, [campoQuem(ed.cancelamento, 'Quem está excluindo'), campoTipoDeErro(ed.cancelamento), campo('Motivo da exclusão', entrada(ed.cancelamento, 'motivo', { linhas: true, maxlength: 300, placeholder: 'Ex.: entrega não aconteceu, caminhão quebrou' }), 'motivoCancelamento', true, 'larga')]),
+      h('div', { 'class': 'acoes quebra mt-3' }, [
+        botao('Confirmar exclusão', cancelarManifesto, 'perigo cheio'),
+        botao('Não excluir', function () {
+          ed.cancelamento = null; estado.tentou = false; desenhar();
+          var volta = document.querySelector('#conteudo .btn.perigo');
+          if (volta) volta.focus();
+        }, 'leve')
+      ])
+    ]);
+  }
+
+  /** Fictício que vai para um carro da frota: o frete sai da planilha e a entrega passa para a Programação. */
+  function problemasDaConversao(c) {
+    return (c.placa ? [] : [{ campo: 'placaFrota', texto: 'Escolha o carro da frota.' }]).concat(problemaDeQuem(c.quem, 'alterando'));
+  }
+  function converterManifesto() {
+    var ed = estado.edicao, reg = ed.registro, c = ed.conversao;
+    if (problemasDaConversao(c).length || !CONTA) { estado.tentou = true; atualizar(); if (!CONTA) window.scrollTo(0, 0); return; }
+    var idEnvio = novoId();
+    enfileirar({ idEnvio: idEnvio, tipo: 'converter', numero: reg.numero, copia: copiar(estado), dados: { idEnvio: idEnvio, numero: reg.numero, versaoBase: reg.versao, placa: c.placa, alteradoPor: c.quem } });
+    sairDaEdicao();
+  }
+  function blocoConversao() {
+    var ed = estado.edicao, reg = ed.registro;
+    if (!ehProvisorio(reg.motorista) || !(dados.frota || []).length) return null;
+    if (!ed.conversao) {
+      return h('div', { 'class': 'mt-6' }, [botao('Passar para a frota da casa', function () {
+        ed.conversao = { placa: '', quem: '' }; estado.tentou = false; desenhar(); $('caixaConverter').querySelector('select').focus();
+      }, 'leve')]);
+    }
+    return h('section', { 'class': 'caixa mt-6', id: 'caixaConverter' }, [
+      h('h2', { texto: 'Passar o manifesto ' + milhar(reg.numero) + ' para a frota da casa?' }),
+      h('p', { texto: 'Como está salvo: ' + reg.motorista.nome + ' ' + reg.motorista.placa + ', ' + reg.itens.length + (reg.itens.length === 1 ? ' pedido' : ' pedidos') + ', frete de ' + R.moeda(reg.frete) + '. O frete sai da ENTREGA & TONELADA 2 e o manifesto passa a ser uma entrega da frota na Programação, com os mesmos pedidos, rota e entregas. Mudanças ainda não salvas são descartadas. Não conta como erro.' }),
+      h('div', { 'class': 'campos' }, [campo('Carro da frota', escolha(ed.conversao, 'placa', pares(dados.frota || []), 'Escolha…'), 'placaFrota', true), campoQuem(ed.conversao, 'Quem está alterando')]),
+      h('div', { 'class': 'acoes quebra mt-3' }, [
+        botao('Confirmar: passar para a frota', converterManifesto, 'primario'),
+        botao('Não passar', function () { ed.conversao = null; estado.tentou = false; desenhar(); }, 'leve')
+      ])
+    ]);
+  }
+
+  function campoTipoDeErro(obj) {
+    if (obj.categoria === undefined) obj.categoria = '';
+    return campo('O que aconteceu?', escolha(obj, 'categoria', R.GRUPOS_DO_QUE_ACONTECEU, 'Escolha…'), 'categoriaErro', true);
+  }
+  /** Começa sempre vazio: a conta é compartilhada, e um nome lembrado poderia ficar no lugar de outra pessoa. */
+  function campoQuem(obj, rotulo) {
+    if (obj.quem === undefined) obj.quem = '';
+    var nomes = (dados.responsaveis || []).slice();
+    if (obj.quem && nomes.indexOf(obj.quem) < 0) nomes.push(obj.quem);
+    return campo(rotulo, escolha(obj, 'quem', pares(nomes), 'Escolha…'), 'quemAlterou', true);
+  }
+  function problemaDeQuem(nome, verbo) { return nome ? [] : [{ campo: 'quemAlterou', texto: 'Escolha quem está ' + verbo + '.' }]; }
+  function problemasDaExclusao(reg, pedido) { return R.validarCancelamento(reg, pedido.motivo).concat(R.problemaDoTipoDeErro(pedido.categoria), problemaDeQuem(pedido.quem, 'excluindo')); }
+
+  function enfileirarExclusao(reg, motivo, categoria, quem, copia) {
+    var idEnvio = novoId();
+    enfileirar({ idEnvio: idEnvio, tipo: 'cancelar', numero: reg.numero, copia: copia, dados: { idEnvio: idEnvio, numero: reg.numero, versaoBase: reg.versao, motivo: motivo, categoriaErro: categoria, alteradoPor: quem } });
+  }
+
+  /** Confirmação dentro do cartão da lista: um motivo curto e um segundo toque. */
+  function blocoExclusao(reg, redesenhar) {
+    var pedido = estado.excluindo;
+    var caixa = h('div', { 'class': 'extra', 'data-excluir': reg.numero }, [
+      h('p', { texto: 'Excluir o manifesto ' + milhar(reg.numero) + ' (frete de ' + R.moeda(reg.frete) + ')? ' + (reg.semLinhas ? 'As linhas dele já foram apagadas direto na planilha: a exclusão será registrada na base do mês.' : 'As linhas dele saem da ENTREGA & TONELADA 2.') + ' O número não poderá ser usado de novo, e não dá para desfazer.' }),
+      h('div', { 'class': 'campos' }, [campoQuem(pedido, 'Quem está excluindo'), campoTipoDeErro(pedido), campo('Motivo da exclusão', entrada(pedido, 'motivo', { maxlength: 300, placeholder: 'Ex.: cliente ligou e cancelou' }), 'motivoCancelamento', true, 'larga')]),
+      h('div', { 'class': 'acoes quebra mt-3' }, [
+        botao('Confirmar exclusão', function () {
+          var problemas = problemasDaExclusao(reg, pedido);
+          if (problemas.length || !CONTA) {
+            caixa.querySelectorAll('[data-campo]').forEach(function (x) { x.dataset.visitado = '1'; });
+            marcarCampos(caixa, problemas);
+            var primeiro = caixa.querySelector('[aria-invalid="true"]');
+            if (primeiro) primeiro.focus();
+            return;
+          }
+          var copia = estadoDeEdicao(reg);
+          copia.edicao.cancelamento = { motivo: pedido.motivo, categoria: pedido.categoria, quem: pedido.quem };
+          estado.excluindo = null;
+          enfileirarExclusao(reg, pedido.motivo, pedido.categoria, pedido.quem, copia);
+          redesenhar();
+        }, 'perigo cheio pequeno'),
+        botao('Não excluir', function () {
+          estado.excluindo = null; redesenhar();
+          var volta = document.querySelector('[data-registro="' + reg.numero + '"] .btn.perigo');
+          if (volta) volta.focus();
+        })
+      ])
+    ]);
+    return caixa;
+  }
+
+  // ── mudar só a data da entrega, direto no cartão ─────────────────────────
+  var ultimaMudancaDeData = { data: '', categoria: '', motivo: '' };   // lançou vários no dia errado: o próximo já vem preenchido
+  function problemasDaNovaData(reg, pedido) {
+    var limite = R.dataLimite(hojeISO()), p = [];
+    if (!dataValida(pedido.data)) p.push({ campo: 'novaData', texto: 'Informe a nova data da entrega.' });
+    else if (pedido.data === reg.data) p.push({ campo: 'novaData', texto: 'Esta já é a data do manifesto.' });
+    else if (pedido.data > limite) p.push({ campo: 'novaData', texto: 'A data pode ser no máximo ' + dataBR(limite) + '.' });
+    var usado = !p.length && ehProvisorio(reg.motorista) ? ficticioEmUso(reg.motorista.placa, pedido.data, reg.numero) : 0;
+    if (usado) p.push({ campo: 'novaData', texto: reg.motorista.placa + ' já está no manifesto ' + milhar(usado) + ' nesta data. Troque o motorista em Editar.' });
+    return p.concat(problemaDeQuem(pedido.quem, 'alterando'), R.problemaDoTipoDeErro(pedido.categoria),
+      String(pedido.motivo).trim() ? [] : [{ campo: 'motivoData', texto: 'Explique por que a data está mudando.' }]);
+  }
+  /** É uma edição como as outras (mesmo histórico e mesmas conferências no servidor): só a data muda. */
+  function enfileirarNovaData(reg, pedido) {
+    var idEnvio = novoId(), copia = estadoDeEdicao(reg);
+    copia.manifesto.data = pedido.data;
+    copia.edicao.motivo = pedido.motivo; copia.edicao.categoria = pedido.categoria; copia.edicao.quem = pedido.quem;
+    copia.passo = 4; copia.alcancado = 4;
+    ultimaMudancaDeData = { data: pedido.data, categoria: pedido.categoria, motivo: pedido.motivo };
+    enfileirar({ idEnvio: idEnvio, tipo: 'salvar', numero: reg.numero, copia: copia, dados: {
+      idEnvio: idEnvio, numero: reg.numero, data: pedido.data, motorista: { nome: reg.motorista.nome, placa: reg.motorista.placa },
+      itens: reg.itens.map(function (i) {
+        return { pedido: i.pedido, peso: i.peso, tipo: i.tipo, custo: i.custo, obs: i.obs, categoria: i.categoria, solicitante: i.solicitante,
+          repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, junto: Number(i.junto) || 0 };
+      }),
+      frete: null, motivoViagem: reg.motivoViagem, responsavel: reg.responsavel,
+      motivoAlteracao: pedido.motivo, categoriaErro: pedido.categoria, alteradoPor: pedido.quem, versaoBase: reg.versao
+    } });
+  }
+  function blocoNovaData(reg, redesenhar) {
+    var pedido = estado.mudandoData;
+    var caixa = h('div', { 'class': 'extra', 'data-nova-data': reg.numero }, [
+      h('p', { texto: 'Mudar a data de entrega do manifesto ' + milhar(reg.numero) + ' (hoje em ' + dataBR(reg.data) + '). Pedidos, motorista e frete continuam como estão.' }),
+      h('div', { 'class': 'campos' }, [
+        campo('Nova data da entrega', entrada(pedido, 'data', { type: 'date', max: R.dataLimite(hojeISO()) }), 'novaData', true),
+        campoQuem(pedido, 'Quem está alterando'), campoTipoDeErro(pedido),
+        campo('Motivo', entrada(pedido, 'motivo', { maxlength: 300, placeholder: 'Ex.: lançado no dia errado' }), 'motivoData', true, 'larga')]),
+      h('div', { 'class': 'acoes quebra mt-3' }, [
+        botao('Salvar nova data', function () {
+          var problemas = problemasDaNovaData(reg, pedido);
+          if (problemas.length || !CONTA) {
+            caixa.querySelectorAll('[data-campo]').forEach(function (x) { x.dataset.visitado = '1'; });
+            marcarCampos(caixa, problemas);
+            var primeiro = caixa.querySelector('[aria-invalid="true"]');
+            if (primeiro) primeiro.focus();
+            return;
+          }
+          estado.mudandoData = null;
+          enfileirarNovaData(reg, pedido);
+          redesenhar();
+        }, 'primario pequeno'),
+        botao('Não mudar', function () { estado.mudandoData = null; redesenhar(); })
+      ])
+    ]);
+    return caixa;
+  }
+
+  /** "Fulano (conta@)"; o que foi feito antes de o nome ser pedido mostra só a conta. */
+  function quemFez(nome, conta) { return nome ? nome + ' (' + conta + ')' : conta + ' (nome não informado)'; }
+  // ── histórico: um bloco por alteração, uma linha por mudança ──
+  /**
+   * Lê a frase gravada no histórico ("Saiu o pedido 1.234.567 (120 kg, Entrega, R$ 95,00).") para mostrá-la em partes.
+   * Frase que não se encaixa em nenhum formato aparece inteira, como foi gravada.
+   */
+  function partesDaMudanca(frase) {
+    var detalhe = function (t) { return t.split(', ').join(' · '); };
+    var m = /^(Saiu|Entrou) o pedido (.+?) \((.*)\)\.$/.exec(frase);
+    if (m) return { marca: m[1], tom: m[1] === 'Saiu' ? 'saiu' : 'entrou', titulo: 'Pedido ' + m[2], linhas: [detalhe(m[3])] };
+    m = /^Mudou o pedido (.+?) \((.*?)\) para (.+?) \((.*)\)\.$/.exec(frase);
+    if (m) return { marca: 'Mudou', tom: 'mudou', titulo: 'Pedido ' + m[1] + (m[3] !== m[1] ? ' → ' + m[3] : ''), antes: detalhe(m[2]), depois: detalhe(m[4]) };
+    m = /^(Motorista|Data|Frete): de (.+) para (.+)\.$/.exec(frase);
+    if (m) {
+      var partes = { marca: m[1], tom: 'geral', titulo: '', antes: m[2], depois: m[3] };
+      var de = R.lerNumero(m[2]), para = R.lerNumero(m[3]);
+      if (m[1] === 'Frete' && de !== null && para !== null) partes.diferenca = para - de;
+      return partes;
+    }
+    return { marca: '', tom: 'geral', titulo: '', linhas: [frase] };
+  }
+  /** "R$" e o número não se separam na quebra de linha. */
+  function semQuebra(t) { return String(t).split('R$ ').join('R$ '); }
+  function linhaDaMudanca(frase) {
+    var p = partesDaMudanca(frase);
+    var corpo = [p.titulo ? h('strong', { 'class': 'num', texto: p.titulo }) : null];
+    if (p.antes !== undefined) {
+      corpo.push(h('div', { 'class': 'num' }, [h('span', { 'class': 'antes', texto: semQuebra(p.antes) }), ' → ', h('b', { texto: semQuebra(p.depois) }),
+        p.diferenca !== undefined ? h('span', { 'class': 'diferenca ' + (p.diferenca > 0 ? 'subiu' : 'caiu'), texto: dinheiro(p.diferenca) }) : null]));
+    } else {
+      p.linhas.forEach(function (t) { corpo.push(h('div', { 'class': 'num', texto: semQuebra(t) })); });
+    }
+    return h('li', {}, [p.marca ? h('span', { 'class': 'marca-mudanca ' + p.tom, texto: p.marca }) : h('span'), h('div', {}, corpo)]);
+  }
+  /** A mais recente aparece primeiro; o número diz a ordem em que foram feitas. */
+  function historicoDoManifesto(r) {
+    var total = r.alteracoes.length;
+    return recolhivel({ classe: 'historico', chave: 'historico', titulo: 'Histórico de alterações', quantidade: total }, r.alteracoes.map(function (x, i) {
+      return h('article', { 'class': 'alteracao' }, [
+        h('header', {}, [
+          h('strong', { texto: (i + 1) + 'ª · ' + String(x.quando).slice(0, 16) }),
+          x.categoria ? h('span', { 'class': 'marca-mudanca tipo', texto: x.categoria }) : null
+        ]),
+        h('dl', {}, [
+          h('dt', { texto: 'Quem' }), h('dd', {}, [h('b', { texto: x.nome || 'Nome não informado' }), h('span', { 'class': 'meta', texto: ' ' + x.conta })]),
+          h('dt', { texto: 'Motivo' }), h('dd', { texto: x.motivo || 'não informado' })
+        ]),
+        h('ul', { 'class': 'mudancas' }, x.linhas.map(linhaDaMudanca))
+      ]);
+    }).reverse());
+  }
+
+  function listaDeLancados(m) {
+    var busca = entrada(estado, 'busca', { type: 'search', placeholder: 'Número do manifesto, pedido ou motorista' }, function () { filtrar(); });
+    m.appendChild(h('div', { 'class': 'campos solto busca-lancados' }, [campo('Buscar', busca, 'busca', false)]));
+    var caixa = h('div', { 'class': 'lista-lancados' });
+    m.appendChild(caixa);
+    function filtrar() { mantendoFoco([caixa], montarLancados); }
+    function montarLancados() {
+      var q = estado.busca.trim().toLowerCase().replace(/(\d)\.(?=\d)/g, '$1');   // aceita o número com ou sem ponto
+      caixa.textContent = '';
+      var combinam = dados.lancamentos.filter(function (r) {
+        return !q || [r.numero, r.motorista.nome, r.motorista.placa].concat(r.itens.map(function (i) { return i.pedido; })).join(' ').toLowerCase().indexOf(q) >= 0;
+      }).sort(function (a, b) { return b.numero - a.numero; });
+      var doTopo = combinam.filter(function (r) { return r.data === dataRota; });
+      var foraDaData = !!q && estado.todasAsDatas === q ? combinam.filter(function (r) { return r.data !== dataRota; }) : [];
+      var achados = doTopo.concat(foraDaData);
+      var excluido = function (r) { return !!r.cancelado; };
+      var excluidos = achados.filter(excluido), ativos = achados.filter(function (r) { return !r.cancelado; });
+      var excluidosDoTopo = doTopo.filter(excluido).length, outrasDatasMarcadas = false;
+      var carregando = doDia.data === dataRota && doDia.status === 'carregando';
+      if (doDia.data === dataRota && doDia.status === 'falhou') {
+        caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui atualizar os manifestos desta data: a lista pode estar incompleta. ' + frase(doDia.erro) + ' ', botao('Tentar de novo', carregarDoDia)]));
+      }
+      caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: carregando ? 'Buscando os manifestos de ' + dataBR(dataRota) + '…'
+        : doTopo.length + (doTopo.length === 1 ? ' manifesto' : ' manifestos') + ' em ' + dataBR(dataRota) + (q ? ' com essa busca' : '') +
+          (excluidosDoTopo ? ' (' + quantidade(excluidosDoTopo, 'excluído', 'excluídos') + ')' : '') + '.' }));
+      if (!doTopo.length && !carregando) {
+        caixa.appendChild(h('div', { 'class': 'caixa', texto: q ? 'Nada com essa busca em ' + dataBR(dataRota) + '.' : 'Nenhum manifesto lançado para ' + dataBR(dataRota) + '. Para ver outro dia, troque a data no topo.' }));
+      }
+      if (q.length >= 3 && estado.todasAsDatas !== q) {
+        var procurar = botao('Procurar em outras datas', function () {
+          procurar.disabled = true; procurar.textContent = 'Procurando…';
+          servidor('lancBuscar', [q]).then(function (l) {
+            l.forEach(guardarRegistro);
+            estado.todasAsDatas = q;
+            filtrar();
+          }).catch(function () { procurar.disabled = false; procurar.textContent = 'Falhou. Tentar de novo'; });
+        }, 'leve');
+        caixa.appendChild(procurar);
+      }
+      if (!!q && estado.todasAsDatas === q && !foraDaData.length) caixa.appendChild(h('p', { 'class': 'meta', texto: 'Nada com essa busca em outras datas.' }));
+      // número de manifesto completo: procura também nas entregas da frota, de qualquer data
+      var numeroBuscado = /^\d+$/.test(q) && q.length === R.DIGITOS.manifesto ? q : '';
+      if (numeroBuscado && buscaFrota.q !== numeroBuscado) {
+        buscaFrota = { q: numeroBuscado, status: 'carregando', lista: [] };
+        var desta = buscaFrota;
+        servidor('lancBuscarFrota', [numeroBuscado]).then(function (l) { desta.status = 'ok'; desta.lista = l; if (buscaFrota === desta && naListaDeLancados()) filtrar(); })
+          .catch(function () { desta.status = 'falhou'; });
+      }
+      if (numeroBuscado && buscaFrota.q === numeroBuscado) buscaFrota.lista.forEach(function (f) {
+        caixa.appendChild(h('section', { 'class': 'caixa', 'data-frota': f.manifesto }, [
+          h('div', { 'class': 'topo' }, [h('h2', { texto: 'Manifesto ' + milhar(f.manifesto) }),
+            h('div', { 'class': 'acoes' }, [botao('Abrir na Programação', function () { abrirNaProgramacao(f.data); }, 'primario pequeno')])]),
+          h('div', { texto: 'Entrega da frota da casa · ' + (f.placa || 'sem placa') }),
+          h('div', { 'class': 'meta', texto: dataBR(f.data) + ' · sem frete' }),
+          h('div', { 'class': 'nota' }, [icone('alerta'), 'Entrega da frota não aparece em Editar lançado. Para mudar o número ou excluir, abra a Programação de ' + dataBR(f.data) + '.'])
+        ]));
+      });
+      var cartaoDoRegistro = function (r) {
+        var emEnvio = fila.some(function (t) { return t.numero === r.numero && t.status !== 'salvo'; });
+        var bloqueio = emEnvio ? 'Há uma alteração deste manifesto que ainda não foi salva. Resolva no aviso no topo da tela.'
+          : r.cancelado ? 'Excluído em ' + r.cancelado.quando + ' por ' + quemFez(r.cancelado.nome, r.cancelado.conta) + '. Motivo: ' + r.cancelado.motivo : r.bloqueio;
+        return h('section', { 'class': 'caixa', 'data-registro': r.numero }, [
+          h('div', { 'class': 'topo' }, [h('h2', { texto: 'Manifesto ' + milhar(r.numero) }), bloqueio ? null : h('div', { 'class': 'acoes' }, [
+            r.semLinhas ? null : botao('Editar', function () { editar(r); }, 'primario pequeno'),
+            // aparece para todas as contas: quem não pode lê com qual conta entrar, em vez de procurar um botão que não está lá
+            r.semLinhas ? null : botao('+ Frete adicional', function () {
+              if (podeAdicional()) { editar(r, true); return; }
+              estado.avisoAdicional = estado.avisoAdicional === r.numero ? null : r.numero; filtrar();
+            }, 'leve pequeno'),
+            r.semLinhas ? null : botao('Mudar data', function () {
+              estado.excluindo = null;
+              estado.mudandoData = estado.mudandoData && estado.mudandoData.numero === r.numero ? null
+                : { numero: r.numero, data: ultimaMudancaDeData.data, categoria: ultimaMudancaDeData.categoria, motivo: ultimaMudancaDeData.motivo, quem: '' };
+              filtrar();
+              var campoData = caixa.querySelector('[data-nova-data] [data-campo]');
+              if (campoData) campoData.focus();
+            }, 'leve pequeno'),
+            botao('Excluir', function () {
+              estado.mudandoData = null;
+              estado.excluindo = { numero: r.numero, motivo: '', categoria: '', quem: '' }; filtrar();
+              var campoMotivo = caixa.querySelector('[data-excluir] [data-campo]');
+              if (campoMotivo) campoMotivo.focus();
+            }, 'perigo pequeno')
+          ])]),
+          h('div', { texto: descreverMotorista(r.motorista) }),
+          h('div', { 'class': 'meta', texto: dataBR(r.data) + ' · ' + r.itens.length + (r.itens.length === 1 ? ' pedido' : ' pedidos') + ' · Frete ' + R.moeda(r.frete) }),
+          h('div', { 'class': 'meta', texto: 'Lançamento de ' + (r.responsavelDoLancamento || r.responsavel || 'não informado') }),
+          bloqueio ? h('div', { 'class': 'nota aviso' }, [icone('cadeado'), bloqueio]) : null,
+          !bloqueio && !r.semLinhas && !podeAdicional() && estado.avisoAdicional === r.numero ? h('div', { 'class': 'nota aviso', role: 'status' }, [icone('cadeado'),
+            'Frete adicional só pela conta ' + R.REGRAS.contaAcimaDoMaximo + '. Você entrou como ' + (conta() || 'conta não identificada') + '. Abra esta tela com essa conta.']) : null,
+          !bloqueio && r.semLinhas ? h('div', { 'class': 'nota aviso' }, [icone('alerta'), 'As linhas deste manifesto foram apagadas direto na planilha. Toque em Excluir para registrar, ou restaure as linhas lá.']) : null,
+          !bloqueio && estado.mudandoData && estado.mudandoData.numero === r.numero ? blocoNovaData(r, filtrar) : null,
+          !bloqueio && estado.excluindo && estado.excluindo.numero === r.numero ? blocoExclusao(r, filtrar) : null,
+          r.alteracoes.length ? historicoDoManifesto(r) : null
+        ]);
+      };
+      ativos.forEach(function (r) {
+        if (r.data !== dataRota && !outrasDatasMarcadas) {
+          outrasDatasMarcadas = true;
+          caixa.appendChild(h('div', { 'class': 'secao' }, [h('h2', { texto: 'Em outras datas' })]));
+        }
+        caixa.appendChild(cartaoDoRegistro(r));
+      });
+      if (excluidos.length) {
+        // com busca, o grupo abre sozinho: o que foi procurado não pode ficar escondido
+        var grupo = recolhivel({ classe: 'barra-recolher grupo-excluidos', aberto: verExcluidos || q, chave: 'excluidos', titulo: 'Excluídos', quantidade: excluidos.length }, excluidos.map(cartaoDoRegistro));
+        grupo.addEventListener('toggle', function () { if (!q) verExcluidos = grupo.open; });
+        caixa.appendChild(grupo);
+      }
+    }
+    refazerLancados = filtrar;
+    filtrar();
+  }
+
+</script>

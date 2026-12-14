@@ -1,0 +1,267 @@
+<script>
+  // ── navegação ──────────────────────────────────────────────────────────
+  /** Pendências de uma etapa (2 = cobrança, 3 = manifesto, 4 = frete da viagem). */
+  function pendenciasDe(p, c) {
+    if (p === 2) return problemasDaForma();
+    if (p === 3) return c.errosManifesto;
+    return c.viagem.problemas.concat(c.errosEdicao);
+  }
+  /** No resumo, tudo é conferido de novo: devolve a primeira etapa com pendência (0 = nenhuma). */
+  function primeiraEtapaComPendencia(c) {
+    var etapas = estado.passo === 4 ? [2, 3, 4] : [estado.passo];
+    return etapas.filter(function (p) { return pendenciasDe(p, c).length; })[0] || 0;
+  }
+
+  function atualizar() {
+    guardarRascunho();
+    if (estado.passo === 1) {
+      if (estado.cadastro && $('formMotorista')) marcarCampos($('formMotorista'), R.validarMotorista(estado.cadastro, dados.motoristas));
+      if (prog.form && $('formProgramacao')) {
+        atualizarEntregas($('formProgramacao'), prog.form, function () { return prog.form.auto; });
+        marcarCampos($('formProgramacao'), problemasDoFormulario(prog.form));
+      }
+      return;
+    }
+    var c = calcular();
+    if (estado.passo === 2) atualizarPasso2();
+    if (estado.passo === 3) atualizarPasso3(c);
+    if (estado.passo === 4) atualizarPasso4(c);
+    var etapa = primeiraEtapaComPendencia(c), pend = etapa ? pendenciasDe(etapa, c) : [];
+    $('pendencias').hidden = !pend.length;
+    // diz o que falta: há pendência sem campo na tela ("Nada foi alterado") e de outra etapa, e só o número parecia defeito
+    if (pend.length) $('pendencias').textContent = (pend.length === 1 ? 'Falta 1 item: ' + frase(pend[0].texto) : 'Faltam ' + pend.length + ' itens. Primeiro: ' + frase(pend[0].texto)) + ' Ver o que falta.';
+    $('totalRotulo').textContent = ehFrota() ? 'Peso total' : estado.passo === 4 ? 'Frete da entrega' : estado.passo === 3 ? 'Soma dos pedidos' : '';
+    var total = estado.passo === 4 ? c.frete : c.soma;
+    $('totalValor').textContent = ehFrota() ? kg(c.peso || 0) : estado.passo === 2 ? '' : total === null ? '—' : R.moeda(total);
+    if (pend.length) $('avancar').setAttribute('aria-describedby', 'pendencias'); else $('avancar').removeAttribute('aria-describedby');
+  }
+
+  function mostrarPendencia() {
+    estado.tentou = true; atualizar();
+    var alvo = [].filter.call($('conteudo').querySelectorAll('[aria-invalid="true"], [role="alert"]'), function (e) { return e.offsetParent !== null; })[0];
+    if (alvo) { alvo.scrollIntoView({ block: 'center' }); if (alvo.focus) alvo.focus({ preventScroll: true }); }
+  }
+
+  function desenhar() { mantendoFoco([$('conteudo')], montarTela); }
+  function montarTela() {
+    var m = $('conteudo');
+    // tirar da tela o campo com o foco dispara 'blur' nele, já com o estado da etapa nova: não é para atualizar nada
+    desmontando = true;
+    m.textContent = ''; seq = 0;
+    desmontando = false;
+    $('rodape').hidden = estado.passo === 1;
+    mostrarRota();
+    telaDoDia();
+    if (!naViagens()) mostrarModalDoPedido();
+    document.body.classList.toggle('com-rodape', estado.passo > 1);
+    document.body.classList.toggle('larga', naTelaDaFila() || naListaDeLancados() || naProgramacao() || naViagens() || (estado.passo === 1 && estado.aba === 'relatorio' && !rascunhoPendente));
+    if (estado.passo === 1) { passo1(m); atualizar(); return; }
+    var c = calcular();
+    if (estado.passo === 2) passo2(m);
+    if (estado.passo === 3) passo3(m, c);
+    if (estado.passo === 4) passo4(m, c);
+    $('avancar').textContent = ehFrota() ? 'Salvar entrega da frota' : estado.passo !== 4 ? 'Continuar' : estado.edicao ? 'Salvar alteração' : 'Confirmar';
+    atualizar();
+  }
+  /** Clique numa etapa: voltar é livre; para adiante, para na primeira etapa do caminho que ainda tem pendência. */
+  function irParaEtapa(destino) {
+    if (destino > estado.passo) {
+      var c = calcular();
+      for (var p = Math.max(estado.passo, 2); p < destino; p++) {
+        if (!pendenciasDe(p, c).length) continue;
+        if (p !== estado.passo) ir(p);
+        mostrarPendencia();
+        return;
+      }
+    }
+    ir(destino);
+  }
+  function ir(p) {
+    estado.alcancado = Math.max(estado.alcancado || 1, estado.passo, p);
+    estado.passo = p; estado.tentou = false;
+    // um rascunho ou um envio recusado volta com a data dele, e o topo acompanha
+    if (!estado.edicao && p > 1 && estado.manifesto.data !== dataRota && dataValida(estado.manifesto.data)) dataRota = estado.manifesto.data;
+    // ao trocar de etapa o foco vai para o título; devolvê-lo antes marcaria como visitado um campo da etapa nova
+    trocandoDeEtapa = true; desenhar(); trocandoDeEtapa = false;
+    window.scrollTo(0, 0); $('titulo').focus({ preventScroll: true });
+    if (naTelaDaFila()) carregarChegada();
+    if (naListaDeLancados()) carregarDoDia();
+    if (naProgramacao()) carregarProgramacao();
+  }
+
+  function salvar(c) {
+    var ed = estado.edicao, idEnvio = novoId(), numero = c.manifesto.numero;
+    var envio = {
+      idEnvio: idEnvio, numero: numero, data: estado.manifesto.data, motorista: { nome: estado.motorista.nome, placa: estado.motorista.placa },
+      itens: c.avaliados.map(function (a) {
+        var i = a.item;
+        return { pedido: i.pedido, peso: i.peso, tipo: i.tipo, custo: i.custo, obs: i.obs, categoria: i.categoria, solicitante: i.solicitante,
+          repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, retirarErro: i.retirarErro, junto: Number(i.junto) || 0 };
+      }),
+      frete: estado.freteEditado ? c.frete : null, motivoViagem: estado.motivoViagem, responsavel: estado.responsavel,
+      motivoAlteracao: ed ? ed.motivo : '', categoriaErro: ed ? ed.categoria : '', alteradoPor: ed ? ed.quem : '', versaoBase: ed ? ed.registro.versao : 0
+    };
+    if (!ed) {
+      var p = estado.programacao;
+      // o calculado não é guardado: assim acompanha uma edição do manifesto e o que o bot mandar depois
+      envio.programacao = Object.assign({ rota: p.rota, observacao: p.observacao }, p.manual ? quantidadesDe(p) : {});
+    }
+    var copia = copiar(estado);
+    var assumiu = !!ed && ehProvisorio(ed.registro.motorista) && !ehProvisorio(estado.motorista);
+    var tarefa = { idEnvio: idEnvio, tipo: 'salvar', numero: numero, copia: copia, dados: envio, saiDaFila: assumiu };
+    estado = estadoNovo();
+    if (ed) estado.aba = 'lancados';
+    enfileirar(tarefa);
+    ir(1);
+  }
+
+  /** Entrega da frota: sem frete, grava só na Programação (e nas abas da equipe), em segundo plano como as outras. */
+  function salvarFrota(c) {
+    var p = estado.programacao, numero = c.manifesto.numero;
+    var envio = { id: novoId(), data: estado.manifesto.data, manifesto: numero, placa: estado.motorista.placa, responsavel: estado.responsavel,
+      itens: estado.itens.map(function (i) { return { pedido: i.pedido, peso: i.peso }; }), rota: p.rota, observacao: p.observacao };
+    if (p.manual) Object.assign(envio, quantidadesDe(p));
+    var copia = copiar(estado);
+    estado = estadoNovo(); estado.aba = 'programacao';
+    prog.form = null;
+    ir(1);
+    enviarDaProgramacao({ funcao: 'lancProgramacaoFrota', envio: envio, form: null, copia: copia, manifesto: numero });
+  }
+
+  function enfileirar(tarefa) {
+    fila = fila.filter(function (t) { return t.numero !== tarefa.numero || t.status === 'enviando'; });
+    tarefa.status = 'enviando'; tarefa.problemas = [];
+    fila.push(tarefa);
+    enviarTarefa(tarefa);
+  }
+  /** O mesmo idEnvio pode ser reenviado sem risco: o servidor não grava duas vezes. */
+  function enviarTarefa(tarefa) {
+    tarefa.status = 'enviando'; tarefa.problemas = [];
+    guardar('fila', fila); mostrarFila(); redesenharFila();
+    servidor(tarefa.tipo === 'cancelar' ? 'lancCancelar' : tarefa.tipo === 'converter' ? 'lancConverterParaFrota' : 'lancSalvar', [tarefa.dados]).then(function (r) {
+      if (r.registro) guardarRegistro(r.registro);
+      (r.outros || []).forEach(guardarRegistro);
+      if (r.historico && tarefa.dados.itens) guardarHistorico(tarefa.dados.itens.map(function (i) { return i.pedido; }), r.historico);
+      tarefa.status = r.ok ? 'salvo' : 'recusado';
+      tarefa.conflito = !!r.conflito;
+      tarefa.problemas = r.ok ? [] : r.problemas;
+      if (r.ok) { tarefa.frete = r.registro.frete; tarefa.avisos = r.avisos || []; atualizarPendentes(); }
+      guardar('fila', fila); mostrarFila(); redesenharFila();
+      if (r.ok) {
+        atualizarDados(); carregarChegada();
+        if (naProgramacao() && !prog.form) carregarProgramacao();
+        consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+      }
+      atualizar();
+    }).catch(function (e) {
+      tarefa.status = 'falhou'; tarefa.problemas = [e.message];
+      guardar('fila', fila); mostrarFila(); redesenharFila();
+    });
+  }
+  function guardarRegistro(registro) {
+    var n = -1;
+    dados.lancamentos.forEach(function (r, i) { if (r.numero === registro.numero) n = i; });
+    if (n >= 0) dados.lancamentos[n] = registro; else dados.lancamentos.unshift(registro);
+    guardar('dados', dados);
+  }
+  function tirarDaFila(tarefa) { fila = fila.filter(function (t) { return t !== tarefa; }); guardar('fila', fila); mostrarFila(); aoChegarDados(); }
+  function ocupado() { return estado.passo > 1 || !!estado.cadastro || !!rascunhoPendente || temRascunho(); }
+  function corrigir(tarefa) {
+    fila = fila.filter(function (t) { return t !== tarefa; }); guardar('fila', fila);
+    estado = copiar(tarefa.copia);
+    estado.programacao = Object.assign(programacaoVazia(), estado.programacao);
+    if (typeof estado.base !== 'string') estado.base = '';
+    if (estado.edicao) { estado.edicao.cancelamento = tarefa.tipo === 'cancelar' ? estado.edicao.cancelamento : null; estado.edicao.conversao = tarefa.tipo === 'converter' ? estado.edicao.conversao : null; }
+    consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+    mostrarFila();
+    ir(tarefa.tipo === 'cancelar' || tarefa.tipo === 'converter' ? 3 : 4);
+    // abre direto na etapa que tem o problema
+    var etapa = tarefa.tipo === 'cancelar' || tarefa.tipo === 'converter' ? 0 : primeiraEtapaComPendencia(calcular());
+    if (etapa && etapa !== estado.passo) ir(etapa);
+    mostrarPendencia();
+  }
+
+  var ultimoAnuncio = '';
+  function anunciarEnvios() {
+    var texto = [].map.call($('fila').querySelectorAll('[data-andamento]'), function (e) { return e.firstChild.textContent.trim(); }).join(' ');
+    if (texto !== ultimoAnuncio) { ultimoAnuncio = texto; $('anuncio').textContent = texto; }
+  }
+
+  /** O que está sendo salvo e o que não foi: fica no topo em qualquer etapa, sem redesenhar o que está sendo digitado. */
+  function mostrarFila() { mantendoFoco([$('fila')], montarEnvios); anunciarEnvios(); }
+  function montarEnvios() {
+    var el = $('fila');
+    el.textContent = '';
+    fila.forEach(function (t) {
+      var nome = 'Manifesto ' + milhar(t.numero) + (t.tipo === 'cancelar' ? ' (exclusão)' : t.tipo === 'converter' ? ' (passando para a frota)' : '');
+      if (t.status === 'enviando') { el.appendChild(h('div', { 'class': 'nota aviso', 'data-andamento': '', texto: nome + (t.tipo === 'cancelar' ? ': Excluindo… ainda não foi excluído.' : t.tipo === 'converter' ? ': Passando para a frota… o frete ainda não saiu da planilha.' : ': Salvando… ainda não está lançado.') })); return; }
+      if (t.status === 'salvo') {
+        el.appendChild(h('div', { 'class': 'nota ok', 'data-andamento': '' }, [nome + (t.tipo === 'cancelar' ? ': Excluído ✓' : t.tipo === 'converter' ? ': Passou para a frota ✓ · o frete saiu da planilha' : ': Salvo ✓') + (t.tipo === 'salvar' ? ' · Frete ' + R.moeda(t.frete) : '') + ' ', botao('Fechar', function () { tirarDaFila(t); })]));
+        if (t.avisos && t.avisos.length) el.appendChild(h('div', { 'class': 'nota aviso', role: 'status', texto: t.avisos.join(' ') }));
+        return;
+      }
+      var descartar = botao('Descartar', function () {
+        if (descartar.dataset.certeza) { tirarDaFila(t); return; }
+        descartar.dataset.certeza = '1'; descartar.textContent = 'Confirmar: apagar o que digitei';
+      });
+      var acoes = [];
+      if (t.status === 'falhou') acoes.push(botao('Tentar de novo', function () { enviarTarefa(t); }, 'primario pequeno'));
+      // com conflito, o manifesto mudou: é preciso abrir a versão nova
+      if (!t.conflito) acoes.push(botao('Corrigir', function () {
+        if (ocupado()) { aviso.hidden = false; return; }
+        corrigir(t);
+      }));
+      acoes.push(descartar);
+      var aviso = h('div', { hidden: '', texto: 'Termine ou saia do lançamento aberto antes de corrigir este.' });
+      el.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, [
+        h('strong', { texto: nome + ': NÃO SALVO' }),
+        h('div', { texto: (t.status === 'falhou' ? 'Sem resposta do servidor. ' : '') + frase(t.problemas.join(' ')) }),
+        h('div', { 'class': 'acoes' }, acoes), aviso
+      ]));
+    });
+  }
+
+  $('rotaData').addEventListener('change', function () { mudarDataDaRota($('rotaData').value); });
+  $('rotaData').addEventListener('blur', function () { if (naTelaDaFila() || naListaDeLancados() || naProgramacao()) $('rotaData').value = dataRota; });
+  // a fila é de todos: atualiza ao voltar para a aba e a cada minuto, sem mexer no que está sendo digitado
+  function atualizarFilaSeAberta() { if (!document.hidden && naTelaDaFila() && !retirando) carregarChegada(); }
+  document.addEventListener('visibilitychange', atualizarFilaSeAberta);
+  setInterval(atualizarFilaSeAberta, 60000);
+  $('pular').addEventListener('click', function () {
+    var alvo = $('titulo') || $('conteudo');
+    if (!alvo.hasAttribute('tabindex')) alvo.setAttribute('tabindex', '-1');
+    alvo.focus();
+  });
+  $('voltar').addEventListener('click', function () { ir(ehFrota() && estado.passo === 3 ? 1 : estado.passo - 1); });
+  $('pendencias').addEventListener('click', function () {
+    var etapa = primeiraEtapaComPendencia(calcular());
+    if (etapa && etapa !== estado.passo) ir(etapa);
+    mostrarPendencia();
+  });
+  $('avancar').addEventListener('click', function () {
+    // as regras são conferidas de novo no clique, inclusive na confirmação (a conta pode ter mudado)
+    var c = calcular(), etapa = primeiraEtapaComPendencia(c);
+    if (etapa) {
+      if (etapa !== estado.passo) ir(etapa);
+      mostrarPendencia();
+      return;
+    }
+    if (ehFrota()) { if (!CONTA) { window.scrollTo(0, 0); return; } salvarFrota(c); return; }
+    if (estado.passo < 4) { ir(estado.passo + 1); return; }
+    if (!CONTA) { window.scrollTo(0, 0); return; }
+    salvar(c);
+  });
+  window.addEventListener('beforeunload', function (ev) {
+    if (temRascunho() || filaPendente.length || fila.some(function (t) { return t.status === 'enviando'; }) || prog.envios.some(function (x) { return x.status === 'enviando'; })) { ev.preventDefault(); ev.returnValue = ''; }
+  });
+  $('quem').textContent = CONTA || 'conta não identificada';
+  $('perfil').title = CONTA || 'conta não identificada';
+  $('avatar').textContent = (CONTA.charAt(0) || '?').toUpperCase();
+  $('versaoApp').textContent = SESSAO.nomeApp + ' · versão ' + SESSAO.versao;
+  if (SESSAO.urlApp) { $('voltarApp').href = SESSAO.urlApp; $('voltarApp').hidden = false; }
+  desenhar();
+  mostrarSituacao();
+  fila.forEach(enviarTarefa);   // o que ficou sem resposta na última vez é reenviado
+  atualizarDados();
+  carregarChegada();
+</script>

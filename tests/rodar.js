@@ -1385,8 +1385,25 @@ teste('viagens: número de pedido em célula formatada como data volta a ser nú
   assert.strictEqual(j(amb.ctx.lancViagens('2026-11')).dias[0].semCarro[0].linhas[0].pedido, String(serial));
 });
 
+/** O JavaScript da tela, juntado como o servidor junta (as partes de LancarFrete.html, na ordem). */
+const lerArquivoDaTela = (nome) => require('fs').readFileSync(require('path').join(__dirname, '..', nome + '.html'), 'utf8');
+function scriptDaTela() {
+  const partes = [...lerArquivoDaTela('LancarFrete').matchAll(/incluirScript_\('(\w+)'\)/g)].map((m) => m[1]);
+  const amb = criarAmbiente();
+  amb.ctx.incluir_ = lerArquivoDaTela;
+  return { partes, codigo: partes.map((p) => amb.ctx.incluirScript_(p)).join('\n') };
+}
+
+teste('a tela em partes: todo arquivo Tela*.html é incluído, e juntos formam um JavaScript válido', () => {
+  const { partes, codigo } = scriptDaTela();
+  const arquivos = require('fs').readdirSync(require('path').join(__dirname, '..')).filter((a) => /^Tela\w+\.html$/.test(a)).map((a) => a.slice(0, -5));
+  assert.deepStrictEqual(partes.slice().sort(), arquivos.sort());
+  assert.ok(!codigo.includes('<script>') && !codigo.includes('</script>'));
+  new (require('vm').Script)('(function () {' + codigo + '})');
+});
+
 teste('a tela não tem duas funções com o mesmo nome (a segunda apagaria a primeira sem avisar)', () => {
-  const tela = require('fs').readFileSync(require('path').join(__dirname, '..', 'LancarFrete.html'), 'utf8');
+  const tela = scriptDaTela().codigo;
   const nomes = [...tela.matchAll(/^  function ([A-Za-z_0-9]+)\(/gm)].map((m) => m[1]);
   assert.ok(nomes.length > 100);
   assert.deepStrictEqual(nomes.filter((x, i) => nomes.indexOf(x) !== i), []);

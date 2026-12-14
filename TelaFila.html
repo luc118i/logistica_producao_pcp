@@ -1,0 +1,426 @@
+<script>
+  // ── fila de chegada ──
+  function ehProvisorio(m) { return !!SESSAO.provisorio && semAcento(m.nome).trim() === semAcento(SESSAO.provisorio); }
+  var verFicticios = telaLarga;
+  /** Número do manifesto que já usa o código nesta data (contando o que está sendo salvo); 0 = livre. */
+  function ficticioEmUso(codigo, data, numero) {
+    var usa = function (m) { return ehProvisorio(m) && m.placa === codigo; };
+    var salvo = dados.lancamentos.filter(function (r) { return r.numero !== numero && !r.cancelado && r.data === data && usa(r.motorista); })[0];
+    if (salvo) return salvo.numero;
+    var indo = fila.filter(function (t) { return t.tipo === 'salvar' && t.status === 'enviando' && t.numero !== numero && t.dados.data === data && usa(t.dados.motorista); })[0];
+    return indo ? indo.numero : 0;
+  }
+  /** Lançar sem terceiro definido: escolhe o código pelo tipo de veículo. Não passa pela fila, porque não é alguém que chega. */
+  function mostrarProvisorio() { mantendoFoco([$('provisorio')], montarProvisorio); }
+  function montarProvisorio() {
+    var caixa = $('provisorio');
+    if (!caixa) return;
+    caixa.textContent = '';
+    var lista = dados.motoristas.filter(ehProvisorio);
+    if (!lista.length) return;
+    var tipos = [], porTipo = {};
+    lista.forEach(function (mt) {
+      if (!porTipo[mt.tipoVeiculo]) { porTipo[mt.tipoVeiculo] = []; tipos.push(mt.tipoVeiculo); }
+      porTipo[mt.tipoVeiculo].push(mt);
+    });
+    // do maior veículo para o menor
+    tipos.sort(function (a, b) { return (porTipo[b][0].capacidade || 0) - (porTipo[a][0].capacidade || 0); });
+    var detalhes = recolhivel({ classe: 'caixa mt-4', aberto: verFicticios, chave: 'ficticios', titulo: 'Ainda sem terceiro definido?', apoio: 'Roteirizar como ' + lista[0].nome }, [
+      h('p', { 'class': 'meta', texto: 'Escolha o código pelo tipo de veículo. Depois, troque pelo motorista em Editar lançado.' })
+    ].concat(tipos.map(function (tipo) {
+      var cap = porTipo[tipo][0].capacidade;
+      return h('div', { 'class': 'ficticios' }, [
+        h('h2', { texto: tipo + (cap ? ' · até ' + kg(cap) : '') }),
+        h('div', { 'class': 'codigos' }, porTipo[tipo].map(function (mt) {
+          var usado = ficticioEmUso(mt.placa, dataRota, 0);
+          var b = botao(mt.placa, function () { escolherMotorista(mt); }, 'leve pequeno');
+          if (usado) b.appendChild(h('small', { texto: 'no ' + milhar(usado) }));
+          b.setAttribute('data-ficticio', mt.placa);
+          b.disabled = !!usado;
+          if (usado) b.title = 'Já está no manifesto ' + milhar(usado) + ' nesta data';
+          return b;
+        }))
+      ]);
+    })));
+    detalhes.addEventListener('toggle', function () { verFicticios = detalhes.open; });
+    caixa.appendChild(detalhes);
+  }
+  /** A tela está na etapa em que a fila aparece? */
+  function naTelaDaFila() { return estado.passo === 1 && !estado.edicao && estado.aba === 'novo' && !rascunhoPendente; }
+  function ehNomeDaFrota(nome) { return nome === SESSAO.nomeFrota; }
+  /** Como o carro ou o motorista aparece em títulos: a placa para a frota, o nome para os outros. */
+  function tituloDoMotorista(x) { return ehNomeDaFrota(x.nome) ? x.placa : x.nome; }
+  function mesmoMotorista(a, b) { return a.nome === b.nome && a.placa === b.placa; }
+  /** Quem está esperando. Frete sendo salvo já tira o motorista da lista; se o servidor recusar, ele volta. */
+  function esperando() {
+    if (chegada.data !== dataRota) return [];
+    var emEnvio = fila.filter(function (t) { return t.tipo === 'salvar' && t.status === 'enviando' && (!t.dados.versaoBase || t.saiDaFila) && t.dados.data === dataRota; })
+      .map(function (t) { return t.dados.motorista; });
+    return chegada.naFila.filter(function (x) { return !emEnvio.some(function (m) { return mesmoMotorista(m, x); }); });
+  }
+  function semFila() { return chegada.data === dataRota && chegada.status === 'falhou'; }
+  function pendentesDa(data) { return filaPendente.filter(function (op) { return op.data === data; }); }
+  function posicaoNaFila(lista, m) {
+    for (var i = 0; i < lista.length; i++) if (mesmoMotorista(lista[i], m)) return i;
+    return -1;
+  }
+  /** A fila como vai ficar: a última resposta do servidor mais o que ainda está sendo gravado. */
+  function comPendentes(r) {
+    var lista = r.naFila.slice();
+    pendentesDa(r.data).forEach(function (op) {
+      var i = posicaoNaFila(lista, op.motorista);
+      if (op.funcao === 'lancFilaMarcar') {
+        if (i < 0) lista.push({ id: 'tmp-' + op.n, nome: op.motorista.nome, placa: op.motorista.placa, tipoVeiculo: op.motorista.tipoVeiculo, chegada: '', gravando: true });
+      } else if (i >= 0 && op.funcao === 'lancFilaRetirar') {
+        lista.splice(i, 1);
+      } else if (i >= 0 && lista[i + op.passo]) {
+        var x = lista[i]; lista[i] = lista[i + op.passo]; lista[i + op.passo] = x;
+      }
+    });
+    return lista;
+  }
+  function aplicarFila(r) {
+    filaConfirmada[r.data] = r;
+    if (r.data === dataRota) chegada = { data: r.data, status: 'ok', erro: '', naFila: comPendentes(r), roteirizados: r.roteirizados };
+  }
+
+  function carregarChegada() {
+    var data = dataRota, gravando = pendentesDa(data).length > 0;
+    if (chegada.data !== data) {
+      chegada = { data: data, status: 'carregando', erro: '', naFila: [], roteirizados: [] };
+      if (gravando && filaConfirmada[data]) aplicarFila(filaConfirmada[data]);
+      redesenharFila();
+    }
+    // Com gravação desta data a caminho, uma leitura agora poderia chegar velha: relê quando a gravação terminar.
+    if (gravando) { filaRecarregar = true; return; }
+    if (capac.data !== data || capacidadeLivre()) carregarCapacidade(data);   // o quadro "Quem falta"
+    var vez = ++pedidoDaFila;
+    servidor('lancFila', [data]).then(function (r) {
+      if (vez !== pedidoDaFila) return;   // já pediram outra data ou uma atualização mais nova
+      aplicarFila(r); redesenharFila();
+    }).catch(function (e) {
+      if (vez !== pedidoDaFila) return;
+      chegada.status = 'falhou'; chegada.erro = e.message; redesenharFila();
+    });
+  }
+  /** Marcar, mover ou retirar: aparece na hora e entra na fila de gravação. */
+  function mudarFila(funcao, motorista, passo) {
+    retirando = ''; filaErro = '';
+    pedidoDaFila++;   // uma leitura em andamento não pode desfazer o que acabou de ser tocado
+    filaPendente.push({ n: ++filaSeq, funcao: funcao, data: dataRota, passo: passo,
+      motorista: { nome: motorista.nome, placa: motorista.placa, tipoVeiculo: motorista.tipoVeiculo } });
+    if (filaConfirmada[dataRota]) aplicarFila(filaConfirmada[dataRota]);
+    redesenharFila();
+    enviarFila();
+  }
+  function enviarFila() {
+    if (filaEnviando) return;
+    var op = filaPendente[0];
+    if (!op) {
+      if (filaRecarregar) { filaRecarregar = false; carregarChegada(); }
+      return;
+    }
+    var args = [op.data];
+    if (op.funcao === 'lancFilaMarcar') {
+      args.push({ nome: op.motorista.nome, placa: op.motorista.placa });
+    } else {
+      // O código da linha só existe depois que a marcação foi gravada, por isso é buscado na hora de enviar.
+      var linhas = filaConfirmada[op.data] ? filaConfirmada[op.data].naFila : [], i = posicaoNaFila(linhas, op.motorista);
+      if (i < 0) {   // a marcação dele falhou ou ele já saiu da fila
+        filaPendente.shift(); filaRecarregar = true;
+        if (filaConfirmada[op.data]) aplicarFila(filaConfirmada[op.data]);
+        redesenharFila(); enviarFila(); return;
+      }
+      args.push(linhas[i].id);
+      if (op.funcao === 'lancFilaMover') args.push(op.passo);
+    }
+    filaEnviando = true;
+    servidor(op.funcao, args).then(function (r) {
+      filaEnviando = false; filaPendente.shift();
+      aplicarFila(r); redesenharFila();
+      enviarFila();
+    }).catch(function (e) {
+      filaEnviando = false; filaPendente.shift();
+      filaErro = 'Não consegui gravar ' + op.motorista.nome + ' na fila de ' + dataBR(op.data) + '. Confira a lista antes de tocar de novo. ' + frase(e.message);
+      filaRecarregar = true;
+      if (filaConfirmada[op.data]) aplicarFila(filaConfirmada[op.data]);
+      redesenharFila();
+      enviarFila();
+    });
+  }
+  function redesenharFila() {
+    if (!naTelaDaFila() || !$('secaoFila')) return;
+    refazerChegada();
+    refazerMotoristas();
+  }
+  /** Rola até um título e deixa o foco nele (não num campo: no celular abriria o teclado). */
+  function irAte(id) {
+    var alvo = $(id);
+    if (!alvo) return;
+    alvo.scrollIntoView({ block: 'start' });
+    alvo.focus({ preventScroll: true });
+  }
+  function capacidadeDe(x) {
+    var m = dados.motoristas.filter(function (o) { return mesmoMotorista(o, x); })[0];
+    return m && m.capacidade ? ' · ' + kg(m.capacidade) : '';
+  }
+  function horaDaChegada(texto) {
+    // "28/11/2026 07:42:10": só a hora quando foi marcada no próprio dia da rota
+    return String(texto).slice(0, 10) === dataBR(dataRota) ? String(texto).slice(11, 16) : String(texto).slice(0, 5) + ' ' + String(texto).slice(11, 16);
+  }
+  function roteirizar(x) {
+    var doCadastro = dados.motoristas.filter(function (m) { return mesmoMotorista(m, x); })[0];
+    // carro da frota: vem da lista de placas, não do cadastro de motoristas
+    escolherMotorista(doCadastro || (ehNomeDaFrota(x.nome) ? { nome: x.nome, placa: x.placa, tipoVeiculo: '', frota: true } : { nome: x.nome, placa: x.placa, tipoVeiculo: x.tipoVeiculo }));
+  }
+  /**
+   * Todos os manifestos da data: os que saíram da fila e os salvos sem marcar chegada (manifestos de terceiros e,
+   * com a Programação da data carregada, as entregas da frota). Fictícios ficam no quadro próprio.
+   */
+  function roteirizadosDoDia() {
+    var lista = chegada.roteirizados.slice(), vistos = {};
+    lista.forEach(function (x) { if (x.manifesto) vistos[x.manifesto] = true; });
+    var extras = dados.lancamentos.filter(function (r) { return r.data === dataRota && !r.cancelado && r.motorista && !ehProvisorio(r.motorista) && !vistos[r.numero]; })
+      .map(function (r) { return { nome: r.motorista.nome, placa: r.motorista.placa, manifesto: r.numero }; });
+    var p = prog.dados && prog.dados.data === dataRota ? prog.dados.viagens : [];
+    p.filter(function (v) { return v.origem === 'Frota' && v.manifesto && !vistos[v.manifesto]; })
+      .forEach(function (v) { extras.push({ nome: SESSAO.nomeFrota, placa: v.placa, manifesto: v.manifesto }); });
+    extras.forEach(function (x) { if (!vistos[x.manifesto]) { vistos[x.manifesto] = true; lista.push(x); } });
+    return lista;
+  }
+  /** Manifestos da data do topo deste carro ou motorista (a frota pela placa). `fora` = o manifesto em edição, que não conta. */
+  function manifestosDoDia(mt, lista, fora) {
+    var frota = mt.frota === true || ehNomeDaFrota(mt.nome);
+    return (lista || roteirizadosDoDia()).filter(function (x) {
+      return x.manifesto && x.manifesto !== fora && (frota ? ehNomeDaFrota(x.nome) && x.placa === mt.placa : mesmoMotorista(x, mt));
+    }).map(function (x) { return x.manifesto; }).filter(function (n, i, l) { return l.indexOf(n) === i; });
+  }
+  /** Só avisa: gerar de novo para quem já tem manifesto na data é permitido. */
+  function avisoJaGerado() {
+    var mt = estado.motorista;
+    if (!mt || ehProvisorio(mt) || estado.manifesto.data !== dataRota) return null;
+    var ja = manifestosDoDia(mt, null, estado.edicao ? estado.edicao.registro.numero : 0);
+    if (!ja.length) return null;
+    return h('div', { 'class': 'nota aviso', role: 'status' }, [h('strong', {}, [icone('alerta'), tituloDoMotorista(mt) + ' já foi gerado nesta data']),
+      (ja.length === 1 ? 'Manifesto ' : 'Manifestos ') + ja.map(milhar).join(', ') + '. Confira se é mesmo uma nova viagem.']);
+  }
+  var refazerChegada = function () { mantendoFoco([$('secaoFila'), $('faltam'), $('roteirizados')], montarChegada, 'tituloFila'); };
+  function montarChegada() {
+    var caixa = $('secaoFila');
+    if (!caixa) return;
+    caixa.textContent = '';
+    var ladoDosRoteirizados = $('roteirizados');
+    if (ladoDosRoteirizados) ladoDosRoteirizados.textContent = '';
+    desenharQuemFalta();
+    var lista = esperando(), carregando = chegada.data !== dataRota || chegada.status === 'carregando';
+    caixa.appendChild(h('div', { 'class': 'secao' }, [
+      h('h2', { id: 'tituloFila', tabindex: '-1', texto: carregando || semFila() ? 'Na fila' : 'Na fila (' + lista.length + ')' }),
+      h('div', { 'class': 'atalhos' }, [
+        lista.length > 1 && !carregando && !semFila() ? botao('Marcar chegada ↓', function () { irAte('tituloMarcar'); }) : null,
+        botao(filaPendente.length ? 'Gravando…' : 'Atualizar fila', function () { filaErro = ''; carregarChegada(); refazerChegada(); })
+      ])
+    ]));
+    caixa.lastChild.lastChild.lastChild.disabled = filaPendente.length > 0;
+    if (filaErro) caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert', texto: filaErro }));
+    if (semFila()) {
+      caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui carregar a fila. ' + frase(chegada.erro) + ' Enquanto isso, toque no motorista abaixo para roteirizar sem fila. ', botao('Tentar de novo', carregarChegada)]));
+      return;
+    }
+    if (carregando) { caixa.appendChild(h('p', { 'class': 'meta', texto: 'Buscando a fila…' })); return; }
+    if (!lista.length) caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Ninguém esperando nesta data. Marque abaixo quem chegar.' }));
+    lista.forEach(function (x, i) {
+      var quem = (i + 1) + 'º, ' + tituloDoMotorista(x);
+      var mover = function (sinal, rotulo, passo, travado) {
+        var b = botao(sinal, function () { mudarFila('lancFilaMover', x, passo); });
+        b.setAttribute('aria-label', rotulo + ' ' + quem); b.title = rotulo; b.setAttribute('data-foco', rotulo.toLowerCase());
+        b.disabled = travado;
+        return b;
+      };
+      var principal = botao('Roteirizar', function () { roteirizar(x); }, (i === 0 ? 'primario' : 'leve') + ' pequeno principal');
+      var retirar = botao(retirando === x.id ? 'Confirmar' : 'Retirar', function () {
+        if (retirando !== x.id) { retirando = x.id; refazerChegada(); return; }
+        mudarFila('lancFilaRetirar', x);
+      });
+      principal.setAttribute('data-foco', 'roteirizar'); retirar.setAttribute('data-foco', 'retirar');
+      caixa.appendChild(h('section', { 'class': 'caixa chegada', 'data-fila': x.placa, 'data-chave': x.nome + '|' + x.placa }, [
+        h('span', { 'class': 'posicao num', texto: (i + 1) + 'º' }),
+        h('div', {}, [h('h2', { texto: tituloDoMotorista(x) }), h('div', { 'class': 'meta', texto: (ehNomeDaFrota(x.nome) ? 'Frota da casa · sem frete' : (x.placa || 'sem placa') + ' · ' + (x.tipoVeiculo || 'sem tipo de veículo') + capacidadeDe(x)) + ' · ' + (x.gravando ? 'Gravando a chegada…' : 'Chegada\u00a0' + horaDaChegada(x.chegada)) })]),
+        h('div', { 'class': 'acoes' }, [principal, mover('↑', 'Subir', -1, i === 0), mover('↓', 'Descer', 1, i === lista.length - 1), retirar])
+      ]));
+    });
+    var jaRoteirizados = roteirizadosDoDia();
+    if (jaRoteirizados.length) {
+      var detalhes = recolhivel({ classe: 'caixa', aberto: verRoteirizados, chave: 'roteirizados', titulo: 'Já roteirizados', quantidade: jaRoteirizados.length }, [
+        h('ul', { 'class': 'roteirizados' }, jaRoteirizados.map(function (x) {
+          return h('li', {}, [
+            h('div', {}, [h('b', { texto: tituloDoMotorista(x) }), h('span', { 'class': 'meta', texto: ehNomeDaFrota(x.nome) ? 'Frota da casa' : x.placa })]),
+            x.manifesto ? h('span', { 'class': 'manifesto num', texto: 'Manifesto ' + milhar(x.manifesto) }) : null
+          ]);
+        }))
+      ]);
+      detalhes.addEventListener('toggle', function () { verRoteirizados = detalhes.open; });
+      (ladoDosRoteirizados || caixa).appendChild(detalhes);
+    }
+  }
+
+  /**
+   * "Quem falta": os terceiros da planilha dos caminhões que ainda não têm manifesto na data (os da fila também), fora os
+   * marcados como "não vem hoje", e quanto eles levam juntos, ao lado do pendente. Vem da mesma leitura da Capacidade do dia.
+   * O nome só aparece se o motorista está no cadastro do app; a planilha dos caminhões não manda nomes para a tela.
+   */
+  function nomeDoCadastro(placa) {
+    var k = R.normalizarPlaca(placa) || placa;
+    var m = (dados && dados.motoristas || []).filter(function (o) { return !ehNomeDaFrota(o.nome) && !ehProvisorio(o) && (R.normalizarPlaca(o.placa) || o.placa) === k; });
+    return m.length === 1 ? m[0].nome : '';
+  }
+  function desenharQuemFalta() {
+    var el = $('faltam');
+    if (!el || !naTelaDaFila()) return;
+    var r = capac.data === dataRota ? capac.r : null;
+    var faltam = r ? r.terceiros.filter(function (v) { return !v.comCarga; }) : [];
+    faltam.sort(function (a, b) { return (b.veio ? 1 : 0) - (a.veio ? 1 : 0) || b.peso - a.peso; });
+    var peso = faltam.reduce(function (t, v) { return t + (v.peso || 0); }, 0);
+    var pendente = r && r.demanda ? r.demanda.peso : null;
+    var marca = JSON.stringify([dataRota, !!r, faltam, pendente, r && r.aDefinir, r && r.naoVem, retirada]);
+    if (marca === marcaFaltam && el.firstChild) return;
+    marcaFaltam = marca;
+    el.textContent = '';
+    var apoio = !r ? (capac.falhou ? 'Não consegui calcular agora.' : 'Calculando…')
+      : faltam.length ? 'Levam até ' + ton(peso) + (pendente !== null ? ' · pendente ' + ton(pendente) : '') : 'Todos os terceiros já têm manifesto.';
+    // a conta com os mesmos números arredondados que aparecem (46,0 t − 28,7 t = 17,3 t)
+    var decimo = function (n) { return Math.round(n / 100) * 100; };
+    var saldo = r && pendente !== null && faltam.length ? decimo(peso) - decimo(pendente) : null;
+    var corpo = !r ? [h('p', { 'class': 'meta', texto: capac.falhou ? 'Toque em Atualizar fila para tentar de novo.' : 'Conferindo a planilha dos caminhões…' })] : [
+      saldo === null ? null : h('p', { 'class': 'nota ' + (saldo < 0 ? 'aviso' : 'ok') + ' num', texto: (saldo < 0 ? 'Faltam ' : 'Sobram ') + ton(Math.abs(saldo)) + ' só com estes terceiros (sem a frota da casa).' }),
+      faltam.length ? h('ul', { 'class': 'roteirizados' }, faltam.map(function (v) {
+        var nome = v.nome || nomeDoCadastro(v.placa), abrir = retirada && retirada.onde === 'fila' && retirada.placa === v.placa;
+        return h('li', {}, [
+          h('div', {}, [h('b', { texto: nome || v.placa || 'sem placa' }), h('span', { 'class': 'meta num', texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : 'sem capacidade'].filter(Boolean).join(' · ') })]),
+          // quem está na fila sai pelo Retirar da própria fila
+          v.veio ? h('span', { 'class': 'manifesto', texto: 'Na fila' }) : abrir ? null : botaoRetirar(v, 'fila'),
+          abrir ? formDaRetirada(v, nome) : null
+        ]);
+      })) : null,
+      r.aDefinir && r.aDefinir.manifestos ? h('p', { 'class': 'meta num', texto: quantidade(r.aDefinir.manifestos, 'manifesto com terceiro a definir', 'manifestos com terceiro a definir') + ' (' + ton(r.aDefinir.peso) + ') ainda vão ocupar um destes.' }) : null,
+      (r.naoVem || []).length ? h('h3', { 'class': 'faltam-retirados', texto: 'Retirados (' + r.naoVem.length + ')' }) : null,
+      (r.naoVem || []).length ? h('ul', { 'class': 'roteirizados' }, r.naoVem.map(function (v) {
+        var nome = nomeDoCadastro(v.placa);
+        return h('li', {}, [
+          h('div', {}, [h('b', { texto: nome || v.placa }), h('span', { 'class': 'meta num', texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : ''].filter(Boolean).join(' · ') }), h('span', { 'class': 'motivo', texto: v.motivo })]),
+          botaoDesfazer(v)
+        ]);
+      })) : null
+    ];
+    var detalhes = recolhivel({ classe: 'caixa', aberto: verFaltam, chave: 'faltam', titulo: 'Quem falta', apoio: apoio, quantidade: r ? faltam.length : undefined }, corpo);
+    detalhes.addEventListener('toggle', function () { verFaltam = detalhes.open; });
+    el.appendChild(detalhes);
+  }
+
+  /** A faixa do topo: na escolha do motorista a data muda; depois, só informa para qual data é o lançamento. */
+  /** A tela está na lista de manifestos para editar? */
+  function naListaDeLancados() { return estado.passo === 1 && !estado.edicao && estado.aba === 'lancados' && !rascunhoPendente; }
+  // ── demanda finalizada: a marca da data que está no topo ──
+  var demandas = {};   // data → {status: 'carregando' | 'ok' | 'gravando' | 'falhou', finalizada, por, em, erro, confirmar}
+  var dataDoTopo = '';
+  var painelDoTopo = {};   // data → painel dos pedidos do bot (total, gerado, pendente) ou null
+  /** "37 a gerar · 3.200 kg": os pedidos do bot com entrega na data que ainda não estão num manifesto nem numa entrega da frota. */
+  function mostrarPendentes() {
+    var el = $('rotaPendentes'), p = painelDoTopo[dataDoTopo];
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'pendentes';
+    // só nas telas em que ajuda: Lançar novo e Programação (não na edição nem no relatório)
+    el.hidden = !p || !!estado.edicao || (estado.aba !== 'novo' && estado.aba !== 'programacao');
+    if (!p) return;
+    var n = p.pendente.pedidos;
+    el.className = 'pendentes' + (n ? '' : ' zerado');
+    el.title = p.total.pedidos + ' pedidos do bot com entrega em ' + dataBR(dataDoTopo) + ', ' + p.gerado.pedidos + ' já gerados · ' + kg(p.pendente.peso) + ' a gerar. Toque para abrir o resumo do dia.';
+    el.setAttribute('aria-label', n + (n === 1 ? ' pedido a gerar' : ' pedidos a gerar') + (n ? ', ' + ton(p.pendente.peso) : '') + '. Abrir o resumo do dia');
+    el.appendChild(h('strong', { 'class': 'num', texto: String(n) }));
+    el.appendChild(h('span', { 'class': 'longo', texto: n === 1 ? 'pedido ' : 'pedidos ' }));
+    el.appendChild(document.createTextNode('a gerar'));
+    if (n) el.appendChild(h('strong', { 'class': 'num peso', texto: '· ' + ton(p.pendente.peso) }));
+  }
+  $('rotaPendentes').addEventListener('click', function () {
+    if (estado.edicao || estado.passo !== 1 || rascunhoPendente) return;
+    if (estado.aba === 'programacao') { var r = $('programacao'); if (r) r.scrollIntoView({ block: 'start' }); return; }
+    estado.aba = 'programacao'; estado.cadastro = null; estado.mensagem = ''; prog.form = null; desenhar(); carregarProgramacao();
+  });
+  /** Lê de novo os pedidos a gerar da data do topo, sem mexer na marca de demanda finalizada. */
+  function atualizarPendentes() {
+    var data = dataDoTopo;
+    if (!data || document.hidden) return;
+    servidor('lancDemanda', [data]).then(function (r) { painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) mostrarPendentes(); }).catch(function () { /* fica o último valor */ });
+  }
+  setInterval(atualizarPendentes, 180000);
+  function carregarDemanda(data) {
+    var x = demandas[data] = { status: 'carregando' };
+    servidor('lancDemanda', [data]).then(function (r) {
+      painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) mostrarPendentes();
+      if (demandas[data] !== x) return;
+      demandas[data] = Object.assign({ status: 'ok' }, r); mostrarDemanda();
+    }).catch(function () { if (demandas[data] === x) { x.status = 'falhou'; mostrarDemanda(); } });   // sem a aba ainda: fica sem o botão
+  }
+  function marcarDemanda(data, finalizada) {
+    var antes = demandas[data];
+    demandas[data] = Object.assign({}, antes, { status: 'gravando', confirmar: false, erro: '' });
+    mostrarDemanda();
+    servidor('lancDemandaMarcar', [{ data: data, finalizada: finalizada }]).then(function (r) {
+      demandas[data] = Object.assign({ status: 'ok' }, r); mostrarDemanda();
+      $('anuncio').textContent = 'Demanda de ' + dataBR(data) + (r.finalizada ? ' finalizada.' : ' reaberta.');
+    }).catch(function (e) {
+      demandas[data] = Object.assign({}, antes, { confirmar: false, erro: 'Não salvo. ' + frase(e.message) }); mostrarDemanda();
+    });
+  }
+  function mostrarDemanda() { mantendoFoco([$('rotaDemanda')], montarDemanda); }
+  function montarDemanda() {
+    var caixa = $('rotaDemanda'), data = dataDoTopo, x = demandas[data];
+    caixa.textContent = '';
+    if (!x || x.status === 'carregando' || x.status === 'falhou') return;
+    var com = function (b, chave) { b.setAttribute('data-foco', 'demanda:' + chave); return b; };
+    if (x.status === 'gravando') { caixa.appendChild(h('span', { 'class': 'meta', texto: 'Salvando…' })); return; }
+    if (x.finalizada) {
+      caixa.appendChild(h('span', { 'class': 'feita', title: 'Por ' + x.por + ' em ' + String(x.em).slice(0, 16) }, [icone('certo'), 'Demanda finalizada']));
+      caixa.appendChild(com(botao('Reabrir', function () { marcarDemanda(data, false); }), 'principal'));
+    } else if (x.confirmar) {
+      caixa.appendChild(com(botao('Confirmar finalização', function () { marcarDemanda(data, true); }, 'primario pequeno'), 'principal'));
+      caixa.appendChild(com(botao('Cancelar', function () { x.confirmar = false; mostrarDemanda(); }), 'cancelar'));
+    } else {
+      caixa.appendChild(com(botao('Demanda finalizada', function () { x.confirmar = true; mostrarDemanda(); }), 'principal'));
+    }
+    if (x.erro) caixa.appendChild(h('span', { 'class': 'erro-demanda', role: 'alert', texto: x.erro }));
+  }
+
+  function mostrarRota() {
+    var lista = naListaDeLancados(), programacao = naProgramacao();
+    var editavel = lista || programacao || (naTelaDaFila() && !estado.cadastro), lancando = !estado.edicao && estado.passo > 1;
+    $('rota').hidden = !(naTelaDaFila() || lista || programacao || lancando);
+    $('rotaRotulo').textContent = lista ? 'Manifestos de' : programacao ? 'Programação de' : lancando ? 'Entrega de' : 'Roteirizando para';
+    if ($('rota').hidden) return;
+    var data = lancando ? estado.manifesto.data : dataRota;
+    // outra data no topo: busca de novo, porque a marca é de todos
+    if (data !== dataDoTopo) { dataDoTopo = data; if (!demandas[data] || demandas[data].status !== 'gravando') carregarDemanda(data); }
+    mostrarDemanda(); mostrarPendentes();
+    $('rotaData').hidden = !editavel;
+    $('rotaData').max = R.dataLimite(hojeISO());
+    if (document.activeElement !== $('rotaData')) $('rotaData').value = data;
+    // com o campo à vista, a data já está nele: ao lado fica só o dia da semana; sem o campo, vai a data completa
+    $('rotaDia').textContent = editavel ? dataPorExtenso(data).slice(0, -6) : dataPorExtenso(data) + '/' + data.slice(0, 4);
+  }
+  function mudarDataDaRota(data) {
+    var lista = naListaDeLancados(), programacao = naProgramacao();
+    if (!dataValida(data) || data === dataRota || !(naTelaDaFila() || lista || programacao)) return;
+    var digitado = temRascunho();
+    dataRota = data; retirando = '';
+    guardar('rota', { dia: hojeISO(), data: data });
+    estado.manifesto.data = data;
+    if (!digitado) delete estado.base;   // trocar só a data não cria rascunho
+    guardarRascunho();
+    mostrarRota();
+    if (programacao) { prog.form = null; carregarProgramacao(); return; }
+    if (!lista) { carregarChegada(); return; }
+    estado.excluindo = null; estado.todasAsDatas = '';
+    carregarDoDia();
+  }
+
+</script>

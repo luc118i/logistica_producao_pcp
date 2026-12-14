@@ -19,6 +19,14 @@ function incluir_(arquivo) {
   return HtmlService.createHtmlOutputFromFile(arquivo).getContent();
 }
 
+/**
+ * Uma parte do JavaScript da tela. O arquivo traz <script> em volta, como o HtmlService pede; aqui sai só o conteúdo,
+ * para as partes ficarem dentro do mesmo bloco e dividirem as mesmas variáveis.
+ */
+function incluirScript_(arquivo) {
+  return incluir_(arquivo).replace(/^\s*<script>\r?\n/, '').replace(/\r?\n<\/script>\s*$/, '');
+}
+
 function usuario_() {
   try { return Session.getActiveUser().getEmail() || ''; } catch (e) { return ''; }
 }

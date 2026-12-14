@@ -1,0 +1,234 @@
+<script>
+  // ── relatório do mês: exclusões, alterações e os pedidos envolvidos ──
+  var relatorio = { mes: '', status: 'carregando', erro: '', dados: null, vez: 0, busca: '', vista: 'erros', lista: 'ocorrencias', buscaRepetido: '', soSemMotivo: false, quantos: 50 };
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function nomeDoMes(m) { return MESES[Number(m.slice(5)) - 1] + ' de ' + m.slice(0, 4); }
+  function comMaiuscula(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function carregarRelatorio(mes) {
+    var vez = ++relatorio.vez;
+    if (relatorio.dados && relatorio.dados.mes !== mes) relatorio.dados = null;   // não mostra os números de um mês com o nome de outro
+    relatorio.mes = mes || ''; relatorio.status = 'carregando';
+    redesenharRelatorio();
+    servidor('lancRelatorio', [relatorio.mes]).then(function (r) {
+      if (vez !== relatorio.vez) return;
+      relatorio.dados = r; relatorio.mes = r.mes; relatorio.status = 'ok';
+      redesenharRelatorio();
+    }).catch(function (e) {
+      if (vez !== relatorio.vez) return;
+      relatorio.status = 'falhou'; relatorio.erro = e.message; redesenharRelatorio();
+    });
+  }
+  function redesenharRelatorio() { if (estado.passo === 1 && estado.aba === 'relatorio' && $('relatorio')) preencherRelatorio($('relatorio')); }
+  function desenharRelatorio(m) {
+    m.appendChild(h('h1', { texto: 'Relatório do mês', tabindex: '-1', id: 'titulo' }));
+    m.appendChild(h('p', { 'class': 'ajuda', texto: 'O que foi excluído ou alterado, e os pedidos que fizeram mais de uma entrega.' }));
+    var caixa = h('div', { id: 'relatorio' });
+    m.appendChild(caixa);
+    preencherRelatorio(caixa);
+  }
+  function dinheiro(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + R.moeda(Math.abs(n || 0)); }
+  function retratoDoPedido(peso, tipo, valor) { return kg(peso) + ' · ' + (NOMES[tipo] || tipo) + ' · ' + R.moeda(valor || 0); }
+  function indicadores(lista) {
+    return h('div', { 'class': 'indicadores' }, lista.map(function (x) { return h('div', { 'class': 'caixa' }, [h('span', { 'class': 'meta', texto: x[0] }), h('strong', { 'class': 'num', texto: String(x[1]) })]); }));
+  }
+  function quantidade(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+  function chip(texto, tom) { return h('span', { 'class': 'marca-mudanca ' + (tom || ''), texto: texto }); }
+  /** Rótulo à esquerda e texto à direita, para os dados de uma ocorrência. */
+  function ficha(pares) {
+    var dl = h('dl');
+    pares.forEach(function (p) { dl.appendChild(h('dt', { texto: p[0] })); dl.appendChild(h('dd', {}, p[1])); });
+    return dl;
+  }
+  /** Mostra os primeiros blocos e um botão para o resto: um mês pode ter centenas. */
+  function emPaginas(destino, itens, montar, refazer) {
+    itens.slice(0, relatorio.quantos).forEach(function (x) { destino.appendChild(montar(x)); });
+    if (itens.length > relatorio.quantos) destino.appendChild(botao('Mostrar mais (' + (itens.length - relatorio.quantos) + ' restantes)', function () { relatorio.quantos += 50; refazer(); }, 'leve'));
+  }
+
+  /** Do que mais ocorreu para o que menos, com uma barra para comparar de relance. */
+  function ranking(titulo, grupos) {
+    var maior = grupos.reduce(function (m, g) { return Math.max(m, g.total); }, 1);
+    return h('section', { 'class': 'caixa' }, [h('h2', { texto: titulo }), grupos.length ? null : h('p', { 'class': 'meta', texto: 'Nenhum neste mês.' }), h('ul', { 'class': 'ranking' }, grupos.map(function (g) {
+      var partes = [g.exclusoes ? quantidade(g.exclusoes, 'exclusão', 'exclusões') : '', g.alteracoes ? quantidade(g.alteracoes, 'alteração', 'alterações') : ''].filter(String);
+      return h('li', {}, [
+        h('div', { 'class': 'linha' }, [h('b', { texto: g.nome }), h('strong', { 'class': 'num', texto: String(g.total) })]),
+        h('div', { 'class': 'barra', 'aria-hidden': 'true' }, [h('span', { style: 'width: ' + Math.round(g.total / maior * 100) + '%' })]),
+        h('div', { 'class': 'linha meta' }, [h('span', { texto: partes.join(' · ') }), h('span', { 'class': 'num', texto: 'Frete ' + dinheiro(g.diferenca) })])
+      ]);
+    }))]);
+  }
+
+  /** Uma exclusão, alteração ou troca, com o que mudou nos pedidos. */
+  function blocoDaOcorrencia(o, pedidos) {
+    var mudancas;
+    if (o.tipo === 'Exclusão') {
+      mudancas = pedidos.filter(function (p) { return p.manifesto === o.manifesto && p.quando === o.quando; }).map(function (p) {
+        return linhaDaMudanca('Saiu o pedido ' + milhar(p.pedido) + ' (' + kg(p.peso) + ', ' + (NOMES[p.tipo] || p.tipo) + ', ' + R.moeda(p.valor || 0) + ').');
+      });
+      mudancas.push(linhaDaMudanca('Frete: de ' + R.moeda(o.freteAntes) + ' para ' + R.moeda(o.freteDepois) + '.'));
+      if (/já tinham sido apagadas/.test(o.mudancas)) mudancas.push(linhaDaMudanca('As linhas já tinham sido apagadas direto na planilha.'));
+    } else {
+      mudancas = String(o.mudancas || '').split('\n').filter(String).map(linhaDaMudanca);
+    }
+    return h('article', { 'class': 'alteracao ocorrencia', 'data-ocorrencia': o.manifesto }, [
+      h('header', {}, [
+        h('div', {}, [h('strong', { texto: 'Manifesto ' + milhar(o.manifesto) }), h('span', { 'class': 'meta', texto: ' · ' + o.quando.slice(0, 16) })]),
+        h('div', { 'class': 'chips' }, [chip(o.tipo, o.tipo === 'Exclusão' ? 'saiu' : o.tipo === 'Alteração' ? 'mudou' : ''), o.categoria && o.natureza ? chip(o.natureza, o.natureza === 'Erro' ? 'saiu' : 'entrou') : null, o.categoria ? chip(o.categoria, 'contorno') : null])
+      ]),
+      ficha([
+        ['Quem', [h('b', { texto: o.alteradoPor || 'Nome não informado' }), h('span', { 'class': 'meta', texto: ' ' + o.feitoPor })]],
+        ['Motivo', [o.motivo || 'não informado']],
+        ['Lançado por', [(o.responsavel || 'não informado') + (o.dataViagem ? ' · entrega de ' + dataBR(o.dataViagem) : '')]]
+      ]),
+      h('ul', { 'class': 'mudancas' }, mudancas)
+    ]);
+  }
+
+  /** Um pedido que saiu ou mudou, em uma linha. */
+  function linhaDoPedido(p) {
+    var alterado = p.situacao === 'Alterado';
+    var valores = alterado
+      ? h('div', { 'class': 'num' }, [h('span', { 'class': 'antes', texto: semQuebra(retratoDoPedido(p.peso, p.tipo, p.valor)) }), ' → ', h('b', { texto: semQuebra(retratoDoPedido(p.pesoNovo, p.tipoNovo, p.valorNovo)) })])
+      : h('div', { 'class': 'num', texto: semQuebra(retratoDoPedido(p.peso, p.tipo, p.valor)) });
+    return h('li', {}, [
+      chip(alterado ? 'Mudou' : 'Saiu', alterado ? 'mudou' : 'saiu'),
+      h('div', {}, [
+        h('div', { 'class': 'linha' }, [h('strong', { 'class': 'num', texto: 'Pedido ' + milhar(p.pedido) + ' · Manifesto ' + milhar(p.manifesto) }), h('span', { 'class': 'num', texto: semQuebra(dinheiro(p.diferenca)) })]),
+        valores,
+        h('div', { texto: (p.natureza ? p.natureza + ' · ' : '') + (p.categoria || 'Sem categoria') + ': ' + (p.motivo || 'motivo não informado') }),
+        h('div', { 'class': 'meta', texto: (p.situacao === 'Saiu: manifesto excluído' ? 'Manifesto excluído' : alterado ? 'Alterado na edição' : 'Retirado na edição') +
+          ' em ' + p.quando.slice(0, 16) + ' por ' + (p.alteradoPor || 'nome não informado') + ' · lançado por ' + (p.responsavel || 'não informado') })
+      ])
+    ]);
+  }
+
+  /** O Motivo de uma viagem em partes: os avisos separados do que alguém escreveu, sem repetir o que a linha do tempo já mostra. */
+  function partesDoMotivo(v) {
+    return String(v.motivo || '').split('|').map(function (x) { return x.trim(); }).filter(String).map(function (x) {
+      if (x.indexOf('[Alerta]') === 0) return { alerta: true, texto: x.slice(8).trim() };
+      var texto = x.replace(/^Reenvio[^:(]*\([^)]*\):\s*/, '');
+      if (v.causa && texto.indexOf(v.causa + ', ') === 0) texto = texto.slice(v.causa.length + 2);
+      return { alerta: false, texto: texto };
+    });
+  }
+  function viagemDoPedido(v) {
+    var semMotivo = v.ordem > 1 && !v.comMotivo;
+    return h('li', { 'class': (v.noMes && v.ordem > 1 ? 'do-mes' : '') + (semMotivo ? ' sem-motivo' : '') }, [
+      h('span', { 'class': 'ordem num', texto: v.ordem + 'ª' }),
+      h('div', {}, [
+        h('div', { 'class': 'linha' }, [h('strong', { 'class': 'num', texto: (v.data ? dataBR(v.data) : 'sem data') + ' · Manifesto ' + milhar(v.manifesto) }), h('strong', { 'class': 'num', texto: v.valor === null ? '—' : R.moeda(v.valor) })]),
+        h('div', { texto: (v.motorista || 'motorista não informado') + ' · ' + (v.peso === null ? 'peso não informado' : kg(v.peso)) + ' · ' + (NOMES[v.tipo] || v.tipo || '—') }),
+        h('div', { 'class': 'meta', texto: 'Lançado por ' + (v.responsavel || 'não informado') + ' · ' + (v.origem === 'Tela' ? 'pela tela' : 'direto na planilha') }),
+        v.causa || semMotivo ? h('div', { 'class': 'chips' }, [v.causa ? chip(v.causa, 'contorno') : null, semMotivo ? chip('Sem motivo', 'saiu') : null]) : null
+      ].concat(partesDoMotivo(v).map(function (m) { return h('div', { 'class': m.alerta ? 'aviso-viagem' : 'motivo-viagem' }, m.alerta ? [icone('alerta'), m.texto] : ['“' + m.texto + '”']); })))
+    ]);
+  }
+
+  /** Um cartão por pedido, com as viagens em linha do tempo; as repetições do mês escolhido ficam em destaque. */
+  function preencherRepetidos(caixa, r) {
+    var dadosR = r.repetidos, t = dadosR.totais;
+    caixa.appendChild(h('p', { 'class': 'meta', texto: 'Conta pela data da entrega, com o que está na ENTREGA & TONELADA 2 (inclusive o digitado à mão). Repetir não é sempre erro: carga dividida e entrega parcial pedem outra entrega. O valor é o do pedido em cada entrega, não o frete pago.' }));
+    caixa.appendChild(indicadores([['Pedidos repetidos', t.pedidos], ['Entregas a mais no mês', t.viagens], ['Valor dos pedidos nessas entregas', R.moeda(t.valor)], ['Entregas sem motivo', t.semMotivo]]));
+    var lista = h('div', { id: 'relRepetidos' });
+    var busca = entrada(relatorio, 'buscaRepetido', { type: 'search', placeholder: 'Pedido, manifesto, motorista, responsável ou motivo' }, function () { relatorio.quantos = 50; filtrar(); });
+    var marca = h('input', { type: 'checkbox', id: 'soSemMotivo' });
+    marca.checked = relatorio.soSemMotivo;
+    marca.addEventListener('change', function () { relatorio.soSemMotivo = marca.checked; relatorio.quantos = 50; filtrar(); });
+    caixa.appendChild(h('div', { 'class': 'campos entre' }, [campo('Pesquisar', busca, 'buscaRepetido', false)]));
+    caixa.appendChild(h('label', { 'class': 'marcar-filtro', 'for': 'soSemMotivo' }, [marca, ' Mostrar só os que têm entrega sem motivo neste mês']));
+    caixa.appendChild(lista);
+    function filtrar() { mantendoFoco([lista], montarRepetidos); }
+    function montarRepetidos() {
+      var q = semAcento(relatorio.buscaRepetido.trim()).replace(/(\d)\.(?=\d)/g, '$1');
+      var achados = dadosR.pedidos.filter(function (p) {
+        if (relatorio.soSemMotivo && !p.semMotivoNoMes) return false;
+        return !q || semAcento([p.pedido].concat(p.viagens.map(function (v) { return [v.manifesto, v.motorista, v.responsavel, v.motivo, v.causa].join(' '); })).join(' ')).indexOf(q) >= 0;
+      });
+      lista.textContent = '';
+      if (!achados.length) { lista.appendChild(h('div', { 'class': 'caixa', texto: dadosR.pedidos.length ? 'Nada com esse filtro.' : 'Nenhum pedido fez entrega repetida em ' + nomeDoMes(r.mes) + '.' })); return; }
+      emPaginas(lista, achados, function (p) {
+        return h('section', { 'class': 'caixa repetido', 'data-repetido': p.pedido }, [
+          h('div', { 'class': 'topo' }, [
+            h('h2', { texto: 'Pedido ' + milhar(p.pedido) }),
+            h('div', { 'class': 'chips' }, [chip(p.viagens.length + ' entregas', 'mudou'), p.semMotivoNoMes ? chip(quantidade(p.semMotivoNoMes, 'sem motivo', 'sem motivo'), 'saiu') : null])
+          ]),
+          h('div', { 'class': 'meta num', texto: 'Soma das entregas ' + R.moeda(p.valorTotal) + ' · depois da primeira ' + R.moeda(p.valorDasSeguintes) }),
+          h('ol', { 'class': 'viagens' }, p.viagens.map(viagemDoPedido))
+        ]);
+      }, filtrar);
+    }
+    filtrar();
+  }
+
+  function preencherRelatorio(caixa) { mantendoFoco([caixa], function () { montarRelatorio(caixa); }); }
+  function montarRelatorio(caixa) {
+    var r = relatorio.dados, foco = document.activeElement && document.activeElement.getAttribute('data-campo');
+    caixa.textContent = '';
+    if (relatorio.status === 'falhou') {
+      caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui montar o relatório. ' + frase(relatorio.erro) + ' ', botao('Tentar de novo', function () { carregarRelatorio(relatorio.mes); })]));
+      return;
+    }
+    if (!r) { caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Montando o relatório…' })); return; }
+    var escolher = escolha(relatorio, 'mes', r.meses.map(function (x) { return [x, comMaiuscula(nomeDoMes(x))]; }), '', function () { relatorio.quantos = 50; carregarRelatorio(escolher.value); });
+    var atualizarBotao = botao(relatorio.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { carregarRelatorio(relatorio.mes); });
+    atualizarBotao.disabled = relatorio.status === 'carregando';
+    caixa.appendChild(h('div', { 'class': 'filtro-mes' }, [campo('Mês', escolher, 'mesRelatorio', false), atualizarBotao]));
+    var alternar = function (chave, opcoes, classe) {
+      return h('div', { 'class': 'abas ' + classe }, opcoes.map(function (x) {
+        var b = botao(x[1], function () { relatorio[chave] = x[0]; relatorio.quantos = 50; preencherRelatorio(caixa); }, 'leve');
+        b.setAttribute('aria-pressed', relatorio[chave] === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', chave + ':' + x[0]);
+        return b;
+      }));
+    };
+    caixa.appendChild(alternar('vista', [['erros', 'Exclusões e alterações'], ['repetidos', 'Pedidos com mais de uma entrega']], 'vistas'));
+    if (relatorio.vista === 'repetidos') { preencherRepetidos(caixa, r); if (foco === 'mesRelatorio') escolher.focus(); return; }
+    caixa.appendChild(h('p', { 'class': 'meta', texto: 'Conta pelo dia em que a exclusão ou alteração foi feita. A troca de um fictício por motorista não entra em erros nem em ajustes.' }));
+    var t = r.totais;
+    caixa.appendChild(indicadores([
+      ['Erros', t.erros], ['Ajustes da operação', t.ajustes], ['Exclusões', t.exclusoes], ['Alterações', t.alteracoes], ['Pedidos que saíram', t.pedidosSairam], ['Pedidos alterados', t.pedidosAlterados],
+      ['Diferença no frete', dinheiro(t.diferenca)], ['Trocas de fictício', t.trocas]
+    ]));
+    if (!r.ocorrencias.length) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma exclusão ou alteração em ' + nomeDoMes(r.mes) + '.' })); return; }
+    if (t.exclusoes + t.alteracoes) {
+      var aberto = relatorio.verRanking === undefined ? !window.matchMedia || window.matchMedia('(min-width: 600px)').matches : relatorio.verRanking;
+      var rankings = recolhivel({ classe: 'barra-recolher grupo-ranking', aberto: aberto, chave: 'ranking', titulo: 'Ranking de erros e ajustes' }, [
+        h('div', { 'class': 'lado-a-lado' }, [ranking('Erros por tipo', r.porTipo), ranking('Erros por responsável pelo lançamento', r.porResponsavel)]),
+        ranking('Ajustes da operação (não são erro)', r.porAjuste)
+      ]);
+      rankings.addEventListener('toggle', function () { relatorio.verRanking = rankings.open; });
+      caixa.insertBefore(botao('Ver ocorrências (' + r.ocorrencias.length + ') ↓', function () { irAte('tituloOcorrencias'); }), caixa.lastChild.nextSibling);
+      caixa.appendChild(rankings);
+    }
+    caixa.appendChild(h('h2', { 'class': 'titulo-lista', id: 'tituloOcorrencias', tabindex: '-1', texto: 'Detalhes' }));
+    caixa.appendChild(alternar('lista', [['ocorrencias', 'Por ocorrência (' + r.ocorrencias.length + ')'], ['pedidos', 'Por pedido (' + r.pedidos.length + ')']], 'vistas'));
+    var listas = h('div');
+    var busca = entrada(relatorio, 'busca', { type: 'search', placeholder: 'Manifesto, pedido, motorista, responsável ou motivo' }, function () { relatorio.quantos = 50; filtrar(); });
+    caixa.appendChild(h('div', { 'class': 'campos solto' }, [campo('Pesquisar', busca, 'buscaRelatorio', false)]));
+    caixa.appendChild(listas);
+    function filtrar() { mantendoFoco([listas], montarOcorrencias); }
+    function montarOcorrencias() {
+      var q = semAcento(relatorio.busca.trim()).replace(/(\d)\.(?=\d)/g, '$1');
+      var combina = function (o) {
+        return !q || semAcento([o.manifesto, o.pedido, o.pedidos, o.motorista, o.motoristaAntes, o.motoristaDepois, o.responsavel, o.alteradoPor, o.motivo, o.natureza, o.categoria, o.feitoPor].join(' ')).indexOf(q) >= 0;
+      };
+      listas.textContent = '';
+      var porPedido = relatorio.lista === 'pedidos', achados = (porPedido ? r.pedidos : r.ocorrencias).filter(combina);
+      if (!achados.length) { listas.appendChild(h('div', { 'class': 'caixa', texto: q ? 'Nada com essa pesquisa.' : 'Nenhum.' })); return; }
+      if (!porPedido) {
+        var bloco = h('div', { id: 'relOcorrencias' });
+        listas.appendChild(bloco);
+        emPaginas(bloco, achados, function (o) { return blocoDaOcorrencia(o, r.pedidos); }, filtrar);
+        return;
+      }
+      var itens = h('ul', { 'class': 'mudancas' }), cartao = h('div', { 'class': 'alteracao pedidos', id: 'relPedidos' }, [itens]);
+      listas.appendChild(cartao);
+      achados.slice(0, relatorio.quantos).forEach(function (p) { itens.appendChild(linhaDoPedido(p)); });
+      if (achados.length > relatorio.quantos) listas.appendChild(botao('Mostrar mais (' + (achados.length - relatorio.quantos) + ' restantes)', function () { relatorio.quantos += 50; filtrar(); }, 'leve'));
+    }
+    filtrar();
+    if (foco === 'mesRelatorio') escolher.focus();
+  }
+
+  var descreverPedido = R.descreverPedido, descreverMudancas = R.descreverMudancas;
+
+</script>

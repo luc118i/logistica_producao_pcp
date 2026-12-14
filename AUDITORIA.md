@@ -80,6 +80,12 @@ Depois de cada versão acrescentada, só a linha nova é relida. As outras opera
 
 Vistas em 375 px: fila, etapas 2 a 4, lista de manifestos, Programação e Relatório (aba de exclusões, sem dados). Nenhuma teve rolagem lateral. Corrigidos quatro detalhes: etapas feitas desalinhadas, moldura no título, linha do resumo começando com "·" e "R$" separado do valor. Não foram vistos: edição aberta, formulário da frota, excluir e converter, e a aba de pedidos repetidos.
 
+## Onda 4 (p104)
+
+- **Tela dividida:** `LancarFrete.html` ficou com 68 linhas; o resto está em `EstiloTela.html` e oito arquivos `Tela*.html`. A página montada localmente é igual à anterior (só mudam uma linha em branco e um comentário). No Apps Script ainda não foi conferida.
+- **Teste da tela:** `node tests/tela.js` cobre lançar, mudar data, excluir, abrir Programação e Relatório e ausência de erro de JavaScript. Não cobre editar pedidos, frete adicional, retirada do manifesto antigo nem a fila.
+- 155 testes do servidor e 6 fluxos de tela passaram.
+
 ## Arquivos alterados na auditoria (p100)
 
 `LancarFrete.html`, `Api.js`, `Setup.js`, `Ocorrencias.js`, `Config.js`, `README.md`, `tests/ambiente.js`, `tests/rodar.js`. 152 testes passaram. O celular foi conferido na lista de manifestos.
