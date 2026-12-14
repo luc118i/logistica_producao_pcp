@@ -170,6 +170,11 @@ async function main() {
       await rodar(`T.botao('Consultar', document.getElementById('consulta'))`);
       await esperar(`document.querySelectorAll('#achados .achado').length === 2`, 'as duas linhas do pedido');
       await rodar(`T.botao('Programação', document.querySelector('#conteudo .abas.duas'))`);
+      await esperar(`!!document.querySelector('#mes .cal')`, 'o calendário');
+      await rodar(`[...document.querySelectorAll('#mes .cal-c')].find((b) => b.className.includes('hoje')).click()`);
+      await esperar(`document.querySelectorAll('#mes .carro-do-dia').length > 0 && document.querySelectorAll('#mes .a-gerar-no-dia').length > 0`, 'o dia aberto');
+      await rodar(`T.botao('‹ Calendário', document.getElementById('mes'))`);
+      await rodar(`T.botao('Mensagem de um período', document.getElementById('consulta'))`);
       await esperar(`!!document.querySelector('#proximas textarea')`, 'a programação');
       assert.ok(await rodar(`document.querySelector('#proximas textarea').value.startsWith('*PROGRAMAÇÃO DE VIAGENS*')`));
     });

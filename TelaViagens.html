@@ -128,22 +128,24 @@
     return h('span', { 'class': 'cal-resumo' }, itens);
   }
   /** Os dias de hoje em diante com pedido sem placa: é por onde o trabalho começa. */
-  function aGerarAdiante(d) {
+  function aGerarAdiante(d, o) {
     var dias = d.dias.filter(function (x) { return x.d >= d.hoje && x.semPlaca; });
     if (!dias.length) return null;
     return h('div', { 'class': 'a-gerar-adiante' }, [h('strong', { texto: 'A gerar de hoje em diante:' })].concat(dias.slice(0, 10).map(function (x) {
-      return botaoDeViagens((x.d === d.hoje ? 'Hoje' : dataBR(x.d).slice(0, 5)) + ' · ' + quantidade(x.semPlaca, 'pedido', 'pedidos'), function () { abrirDia(x.d, 'gerar'); }, 'gerar:' + x.d);
+      return botaoDeViagens((x.d === d.hoje ? 'Hoje' : dataBR(x.d).slice(0, 5)) + ' · ' + quantidade(x.semPlaca, 'pedido', 'pedidos'), function () { o.abrir(x.d, 'gerar'); }, 'gerar:' + x.d);
     }), dias.length > 10 ? [h('span', { 'class': 'meta', texto: '+ ' + (dias.length - 10) + ' dias' })] : []));
   }
-  function calendarioDeViagens(d) {
+  /** @param o quem usa o calendário: {irMes(mes), abrir(dia, filtro), atualizando}; sem ele, é a tela antiga. */
+  function calendarioDeViagens(d, o) {
+    o = o || { irMes: carregarViagens, abrir: abrirDia, atualizando: viagens.status === 'carregando' };
     var porDia = {}, max = 1, m = { pedidos: 0, peso: 0, aGerar: 0, geradas: 0 };
     d.dias.forEach(function (x) {
       porDia[x.d] = x; max = Math.max(max, x.pedidos); m.pedidos += x.pedidos; m.peso = R.arred(m.peso + x.peso); m.aGerar += x.semPlaca;
       m.geradas += x.viagens.length;
     });
     var nivel = function (n) { return !n ? 0 : Math.min(4, Math.max(1, Math.ceil(n / max * 4))); };
-    var ant = botaoDeViagens('‹', function () { carregarViagens(mesVizinho(d.mes, -1)); }, 'mesAnterior', 'Mês anterior');
-    var prox = botaoDeViagens('›', function () { carregarViagens(mesVizinho(d.mes, 1)); }, 'mesSeguinte', 'Próximo mês');
+    var ant = botaoDeViagens('‹', function () { o.irMes(mesVizinho(d.mes, -1)); }, 'mesAnterior', 'Mês anterior');
+    var prox = botaoDeViagens('›', function () { o.irMes(mesVizinho(d.mes, 1)); }, 'mesSeguinte', 'Próximo mês');
     ant.disabled = d.mes <= d.primeiro; prox.disabled = d.mes >= d.ultimo;
     var grade = h('div', { 'class': 'cal' });
     ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].forEach(function (t) { grade.appendChild(h('div', { 'class': 'cal-sem', texto: t })); });
@@ -154,7 +156,7 @@
       var iso = d.mes + '-' + String(n + 100).slice(1), x = porDia[iso];
       var dica = dataBR(iso) + ': ' + (x ? quantidade(x.pedidos, 'pedido', 'pedidos') + ', ' + toneladas(x.peso) + ', ' + quantidade(x.viagens.length, 'viagem gerada', 'viagens geradas') + (x.semPlaca ? ', ' + x.semPlaca + ' a gerar' : '') + (x.conferir ? ', tem peso para conferir' : '') +
         '. Destinos: ' + destinosDoDia(x).map(function (g) { return g.nome + ' ' + g.pedidos + ' (' + pesoNoCard(g.peso) + ')'; }).join(', ') : 'sem pedidos');
-      grade.appendChild(h('button', { type: 'button', 'class': 'cal-c n' + nivel(x ? x.pedidos : 0) + (iso === d.hoje ? ' hoje' : ''), title: dica, 'aria-label': dica + '. Abrir o dia', 'data-foco': 'dia:' + iso, onclick: (function (quando) { return function () { abrirDia(quando); }; })(iso) }, [
+      grade.appendChild(h('button', { type: 'button', 'class': 'cal-c n' + nivel(x ? x.pedidos : 0) + (iso === d.hoje ? ' hoje' : ''), title: dica, 'aria-label': dica + '. Abrir o dia', 'data-foco': 'dia:' + iso, onclick: (function (quando) { return function () { o.abrir(quando); }; })(iso) }, [
         h('span', { 'class': 'cal-dia' }, [dataBR(iso).slice(0, 5), x && x.conferir ? h('span', { 'class': 'cal-alerta', 'aria-hidden': 'true', texto: '!' }) : null]),
         x ? h('span', { 'class': 'cal-qtd num' }, [String(x.pedidos), h('span', { 'class': 'cal-unidade', texto: x.pedidos === 1 ? ' pedido' : ' pedidos' }), h('small', { texto: pesoNoCard(x.peso) })]) : null,
         x ? resumoDoDia(x) : null
@@ -162,11 +164,11 @@
     }
     return h('section', { 'class': 'caixa calendario-viagens' }, [
       h('div', { 'class': 'cal-topo' }, [ant, h('h2', { texto: comMaiuscula(nomeDoMes(d.mes)) }), prox,
-        botaoDeViagens(viagens.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { carregarViagens(d.mes); }, 'atualizarViagens')]),
+        botaoDeViagens(o.atualizando ? 'Atualizando…' : 'Atualizar', function () { o.irMes(d.mes); }, 'atualizarViagens')]),
       h('dl', { 'class': 'numeros-do-mes' }, [['Pedidos', m.pedidos], ['Peso', toneladas(m.peso)], ['A gerar', m.aGerar], ['Viagens geradas', m.geradas]].map(function (p) {
         return h('div', { 'class': p[0] === 'A gerar' && p[1] ? 'falta' : '' }, [h('dt', { texto: p[0] }), h('dd', { 'class': 'num', texto: String(p[1]) })]);
       })),
-      aGerarAdiante(d),
+      aGerarAdiante(d, o),
       grade,
       h('div', { 'class': 'cal-rodape' }, [
         h('span', {}, ['Mais escuro = mais pedidos · ', h('span', { 'class': 'cal-unidade', texto: 'em cada destino: pedidos · peso · ' }), '! = peso para conferir']),

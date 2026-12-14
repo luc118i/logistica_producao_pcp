@@ -396,6 +396,12 @@
   .pedidos-carro li span:first-child { flex: 1; }
   .marcar-retorno { display: flex; gap: var(--e-2); align-items: center; margin-top: var(--e-3); min-height: var(--controle); }
   .marcar-retorno input { width: 20px; height: 20px; }
+  .carro-do-dia .carga { display: flex; align-items: center; gap: var(--e-2); margin: var(--e-2) 0; }
+  .carga-barra { flex: 1; height: 10px; border-radius: 5px; background: var(--superficie-afundada); overflow: hidden; }
+  .carga-barra i { display: block; height: 100%; background: var(--primaria); }
+  .carga.acima .carga-barra i { background: var(--erro); }
+  .carga.acima small { color: var(--erro); font-weight: 700; }
+  .a-gerar-no-dia { border-left: 4px solid var(--aviso); }
   .somar-peso { display: none; }
   @media (pointer: coarse), (max-width: 599px) { .lf .btn.somar-peso:not([hidden]) { display: inline-flex; min-width: 44px; justify-content: center; font-size: var(--fs-lg); } }
   .lf .btn.perigo, .lf-rod .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }
