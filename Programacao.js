@@ -323,7 +323,7 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   var vazio = function () { return { pedidos: 0, entregas: 0, peso: 0, d: 0, d1: 0, d3: 0 }; }, total = vazio(), gerado = vazio(), pendente = vazio();
   var semConfirmacao = 0, pesoAberto = 0, entregasComAberto = {}, entregasConfirmadas = {}, pedidosAbertos = [];
   // entrega = pedidos do mesmo grupo (cliente e endereço), como na Janela do bot; fica pendente enquanto faltar um pedido dela
-  var entregas = {};
+  var entregas = {}, aGerar = [];
   Object.keys(info.por).forEach(function (n) {
     var x = info.por[n];
     if (progIsoDaData_(x.data) !== data) return;
@@ -336,6 +336,7 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
     } else entregasConfirmadas[chave] = true;
     var prazo = x.prazo === 'D1' ? 'd1' : x.prazo === 'D' ? 'd' : 'd3';
     if (pendentes && !feito) pendentes.push({ pedido: Number(n), grupo: chave, prazo: prazo, peso: x.peso || 0 });   // para a capacidade do dia
+    if (!feito) aGerar.push({ pedido: Number(n), rota: x.rota || '', peso: x.peso || 0, prazo: prazo.toUpperCase(), grupo: chave, status: x.aberto ? x.situacao || '' : '' });
     [total, feito ? gerado : pendente].forEach(function (a) { a.pedidos++; a.peso += x.peso || 0; a[prazo]++; });
     entregas[chave] = entregas[chave] || !feito;
   });
@@ -345,7 +346,7 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   [total, gerado, pendente].forEach(function (a) { a.peso = arredondar2(a.peso); });
   // o que a lista do bot tem, para explicar um dia zerado: quantos pedidos e de que datas a que datas
   var datas = Object.keys(info.por).map(function (n) { return progIsoDaData_(info.por[n].data); }).filter(Boolean).sort();
-  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosAbertos: pedidosAbertos.sort(function (a, b) { return a.pedido - b.pedido; }), abertos: abertos, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
+  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosAbertos: pedidosAbertos.sort(function (a, b) { return a.pedido - b.pedido; }), abertos: abertos, aGerar: aGerar, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
 }
 
 function lancProgramacao(data) {

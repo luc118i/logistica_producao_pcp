@@ -330,36 +330,76 @@
     el.textContent = '';
     el.className = 'pendentes';
     // só nas telas em que ajuda: Lançar novo e Programação (não na edição nem no relatório)
-    el.hidden = !p || !!estado.edicao || (estado.aba !== 'novo' && estado.aba !== 'programacao');
+    el.hidden = !p || !!estado.edicao || (estado.aba !== 'novo' && estado.aba !== 'programacao' && estado.aba !== 'agerar');
     if (!p) return;
     var n = p.pendente.pedidos;
     el.className = 'pendentes' + (n ? '' : ' zerado');
-    el.title = p.total.pedidos + ' pedidos do bot com entrega em ' + dataBR(dataDoTopo) + ', ' + p.gerado.pedidos + ' já gerados · ' + kg(p.pendente.peso) + ' a gerar. Toque para abrir o resumo do dia.';
-    el.setAttribute('aria-label', n + (n === 1 ? ' pedido a gerar' : ' pedidos a gerar') + (n ? ', ' + ton(p.pendente.peso) : '') + '. Abrir o resumo do dia');
+    el.title = p.total.pedidos + ' pedidos do bot com entrega em ' + dataBR(dataDoTopo) + ', ' + p.gerado.pedidos + ' já gerados · ' + kg(p.pendente.peso) + ' a gerar. Toque para ver os pedidos por rota.';
+    el.setAttribute('aria-label', n + (n === 1 ? ' pedido a gerar' : ' pedidos a gerar') + (n ? ', ' + ton(p.pendente.peso) : '') + '. Ver os pedidos por rota');
     el.appendChild(h('strong', { 'class': 'num', texto: String(n) }));
     el.appendChild(h('span', { 'class': 'longo', texto: n === 1 ? 'pedido ' : 'pedidos ' }));
     el.appendChild(document.createTextNode('a gerar'));
     if (n) el.appendChild(h('strong', { 'class': 'num peso', texto: '· ' + ton(p.pendente.peso) }));
   }
+  // ── pedidos a gerar da data do topo, por rota e do mais pesado ao mais leve ──
+  function naAGerar() { return estado.passo === 1 && !estado.edicao && estado.aba === 'agerar' && !rascunhoPendente; }
+  function desenharAGerar(m) {
+    m.appendChild(h('h1', { texto: 'Pedidos a gerar', tabindex: '-1', id: 'titulo' }));
+    m.appendChild(h('div', { 'class': 'acoes mb-3' }, [
+      botao('Voltar', function () { estado.aba = 'novo'; desenhar(); carregarChegada(); }, 'leve'),
+      botao('Resumo do dia', function () { estado.aba = 'programacao'; prog.form = null; desenhar(); carregarProgramacao(); }, 'leve')
+    ]));
+    var caixa = h('div', { id: 'aGerar' });
+    m.appendChild(caixa);
+    preencherAGerar(caixa);
+  }
+  function preencherAGerar(caixa) {
+    var p = painelDoTopo[dataDoTopo];
+    caixa.textContent = '';
+    if (!p) {
+      var falhou = demandas[dataDoTopo] && demandas[dataDoTopo].status === 'falhou';
+      caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: p === null || falhou ? 'Não consegui ler a lista de pedidos do bot.' : 'Lendo os pedidos…' }));
+      return;
+    }
+    if (!p.aGerar.length) { caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Nada a gerar em ' + dataBR(dataDoTopo) + '.' })); return; }
+    var rotas = {};
+    p.aGerar.forEach(function (x) {
+      var r = rotas[x.rota] = rotas[x.rota] || { nome: x.rota, peso: 0, pedidos: [] };
+      r.peso = R.arred(r.peso + x.peso); r.pedidos.push(x);
+    });
+    var outra = {};
+    (p.emOutraData || []).forEach(function (x) { outra[x.pedido] = x; });
+    caixa.appendChild(h('p', { 'class': 'meta num', role: 'status', texto: quantidade(p.pendente.pedidos, 'pedido', 'pedidos') + ' · ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' em ' + dataBR(dataDoTopo) }));
+    // a rota mais pesada primeiro; os sem rota no fim
+    Object.keys(rotas).map(function (k) { return rotas[k]; }).sort(function (a, b) { return (!a.nome - !b.nome) || b.peso - a.peso; }).forEach(function (r) {
+      caixa.appendChild(h('section', { 'class': 'caixa rota-a-gerar' }, [
+        h('div', { 'class': 'topo' }, [h('h2', { texto: r.nome || 'Sem rota' }), h('strong', { 'class': 'num', texto: ton(r.peso) })]),
+        h('p', { 'class': 'meta', texto: quantidade(r.pedidos.length, 'pedido', 'pedidos') }),
+        h('ul', { 'class': 'pedidos-carro' }, r.pedidos.sort(function (a, b) { return b.peso - a.peso || a.pedido - b.pedido; }).map(function (x) {
+          var notas = [x.prazo, x.status, outra[x.pedido] ? 'no manifesto ' + milhar(outra[x.pedido].manifesto) + ' de ' + dataBR(outra[x.pedido].data) : ''].filter(Boolean).join(' · ');
+          return h('li', {}, [h('span', {}, [h('span', { 'class': 'num', texto: milhar(x.pedido) }), h('small', { 'class': 'meta', texto: ' ' + notas })]), h('span', { 'class': 'num', texto: x.peso > 0 ? kg(x.peso) : 'sem peso' })]);
+        }))
+      ]));
+    });
+  }
   $('rotaPendentes').addEventListener('click', function () {
     if (estado.edicao || estado.passo !== 1 || rascunhoPendente) return;
-    if (estado.aba === 'programacao') { var r = $('programacao'); if (r) r.scrollIntoView({ block: 'start' }); return; }
-    estado.aba = 'programacao'; estado.cadastro = null; estado.mensagem = ''; prog.form = null; desenhar(); carregarProgramacao();
+    estado.aba = 'agerar'; estado.cadastro = null; estado.mensagem = ''; desenhar(); window.scrollTo(0, 0);
   });
   /** Lê de novo os pedidos a gerar da data do topo, sem mexer na marca de demanda finalizada. */
   function atualizarPendentes() {
     var data = dataDoTopo;
     if (!data || document.hidden) return;
-    servidor('lancDemanda', [data]).then(function (r) { painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) mostrarPendentes(); }).catch(function () { /* fica o último valor */ });
+    servidor('lancDemanda', [data]).then(function (r) { painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) { mostrarPendentes(); redesenharAGerar(); } }).catch(function () { /* fica o último valor */ });
   }
   setInterval(atualizarPendentes, 180000);
   function carregarDemanda(data) {
     var x = demandas[data] = { status: 'carregando' };
     servidor('lancDemanda', [data]).then(function (r) {
-      painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) mostrarPendentes();
+      painelDoTopo[data] = r.painel || null; if (data === dataDoTopo) { mostrarPendentes(); redesenharAGerar(); }
       if (demandas[data] !== x) return;
       demandas[data] = Object.assign({ status: 'ok' }, r); mostrarDemanda();
-    }).catch(function () { if (demandas[data] === x) { x.status = 'falhou'; mostrarDemanda(); } });   // sem a aba ainda: fica sem o botão
+    }).catch(function () { if (demandas[data] === x) { x.status = 'falhou'; mostrarDemanda(); redesenharAGerar(); } });   // sem a aba ainda: fica sem o botão
   }
   function marcarDemanda(data, finalizada) {
     var antes = demandas[data];
@@ -372,6 +412,7 @@
       demandas[data] = Object.assign({}, antes, { confirmar: false, erro: 'Não salvo. ' + frase(e.message) }); mostrarDemanda();
     });
   }
+  function redesenharAGerar() { var c = $('aGerar'); if (c && naAGerar()) preencherAGerar(c); }
   function mostrarDemanda() { mantendoFoco([$('rotaDemanda')], montarDemanda); }
   function montarDemanda() {
     var caixa = $('rotaDemanda'), data = dataDoTopo, x = demandas[data];
@@ -392,10 +433,10 @@
   }
 
   function mostrarRota() {
-    var lista = naListaDeLancados(), programacao = naProgramacao();
-    var editavel = lista || programacao || (naTelaDaFila() && !estado.cadastro), lancando = !estado.edicao && estado.passo > 1;
-    $('rota').hidden = !(naTelaDaFila() || lista || programacao || lancando);
-    $('rotaRotulo').textContent = lista ? 'Manifestos de' : programacao ? 'Programação de' : lancando ? 'Entrega de' : 'Roteirizando para';
+    var lista = naListaDeLancados(), programacao = naProgramacao(), aGerarNaTela = naAGerar();
+    var editavel = lista || programacao || aGerarNaTela || (naTelaDaFila() && !estado.cadastro), lancando = !estado.edicao && estado.passo > 1;
+    $('rota').hidden = !(naTelaDaFila() || lista || programacao || aGerarNaTela || lancando);
+    $('rotaRotulo').textContent = lista ? 'Manifestos de' : programacao ? 'Programação de' : aGerarNaTela ? 'A gerar em' : lancando ? 'Entrega de' : 'Roteirizando para';
     if ($('rota').hidden) return;
     var data = lancando ? estado.manifesto.data : dataRota;
     // outra data no topo: busca de novo, porque a marca é de todos
@@ -409,7 +450,7 @@
   }
   function mudarDataDaRota(data) {
     var lista = naListaDeLancados(), programacao = naProgramacao();
-    if (!dataValida(data) || data === dataRota || !(naTelaDaFila() || lista || programacao)) return;
+    if (!dataValida(data) || data === dataRota || !(naTelaDaFila() || lista || programacao || naAGerar())) return;
     var digitado = temRascunho();
     dataRota = data; retirando = '';
     guardar('rota', { dia: hojeISO(), data: data });
@@ -418,6 +459,7 @@
     guardarRascunho();
     mostrarRota();
     if (programacao) { prog.form = null; carregarProgramacao(); return; }
+    if (naAGerar()) { redesenharAGerar(); return; }
     if (!lista) { carregarChegada(); return; }
     estado.excluindo = null; estado.todasAsDatas = '';
     carregarDoDia();

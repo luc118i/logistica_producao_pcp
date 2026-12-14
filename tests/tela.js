@@ -174,6 +174,15 @@ async function main() {
       assert.ok(await rodar(`document.querySelector('#proximas textarea').value.startsWith('*PROGRAMAÇÃO DE VIAGENS*')`));
     });
 
+    await passo('o chip do topo abre os pedidos a gerar por rota', async () => {
+      await rodar(`T.botao('Lançar novo', document.querySelector('nav'))`);
+      await esperar(`!document.getElementById('rotaPendentes').hidden`, 'o chip');
+      await rodar(`document.getElementById('rotaPendentes').click()`);
+      await esperar(`T.titulo() === 'Pedidos a gerar' && document.querySelectorAll('.rota-a-gerar').length > 0`, 'as rotas');
+      await rodar(`T.botao('Voltar', document.getElementById('conteudo'))`);
+      await esperar(`T.titulo() === 'Fila de chegada'`, 'voltar à fila');
+    });
+
     await passo('as outras seções abrem', async () => {
       await rodar(`T.botao('Programação', document.querySelector('nav'))`);
       await esperar(`T.titulo() === 'Programação do dia' && !!document.querySelector('.painel-dia table')`, 'a Programação');

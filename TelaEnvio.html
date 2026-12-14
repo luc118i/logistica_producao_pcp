@@ -231,7 +231,7 @@
   }
 
   $('rotaData').addEventListener('change', function () { mudarDataDaRota($('rotaData').value); });
-  $('rotaData').addEventListener('blur', function () { if (naTelaDaFila() || naListaDeLancados() || naProgramacao()) $('rotaData').value = dataRota; });
+  $('rotaData').addEventListener('blur', function () { if (naTelaDaFila() || naListaDeLancados() || naProgramacao() || naAGerar()) $('rotaData').value = dataRota; });
   // a fila é de todos: atualiza ao voltar para a aba e a cada minuto, sem mexer no que está sendo digitado
   function atualizarFilaSeAberta() { if (!document.hidden && naTelaDaFila() && !retirando) carregarChegada(); }
   document.addEventListener('visibilitychange', atualizarFilaSeAberta);

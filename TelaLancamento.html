@@ -11,6 +11,7 @@
       }))));
       if (estado.aba === 'relatorio' && SESSAO.relatorio) { desenharRelatorio(m); return; }
       if (estado.aba === 'programacao') { desenharProgramacao(m); return; }
+      if (estado.aba === 'agerar') { desenharAGerar(m); return; }
       if (estado.aba === 'viagens') { if (SESSAO.viagensEdicao) desenharViagens(m); else desenharConsulta(m); return; }
       if (estado.aba === 'lancados') {
         m.appendChild(h('h1', { texto: 'Qual manifesto você vai editar?', tabindex: '-1', id: 'titulo' }));

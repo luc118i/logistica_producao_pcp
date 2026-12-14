@@ -1586,6 +1586,13 @@ teste('mensagem do WhatsApp: agrupa por data, veículo e destino, com o total de
     '', '📅 *terça, 10/11*', '', '🚚 Veículo: a definir', '📍 Destino: UNAI-MG', 'Pedidos:', '• 6.000.003 — peso não informado', '⚖️ Peso total: 0 kg'].join('\n'));
 });
 
+teste('pedidos a gerar: a lista leva a rota e o peso, sem o que já foi gerado', () => {
+  const amb = comAbas({ pedidosBot: [[6000001, 'D1', 'g1', 100, 'SUL', hoje], [6000002, 'D', 'g2', 900, 'NORTE', hoje], [6000003, 'D3', 'g3', 300, 'SUL', hoje]] });
+  abaStatus(amb, [[6000003, hoje, 'Já gerado', '', '', '', '', '', '', '', '', '']]);
+  const p = j(amb.ctx.lancDemanda(hoje)).painel;
+  assert.deepStrictEqual(p.aGerar.map((x) => [x.pedido, x.rota, x.peso, x.prazo]), [[6000001, 'SUL', 100, 'D1'], [6000002, 'NORTE', 900, 'D']]);
+});
+
 // ── capacidade do dia ───────────────────────────────────────────────────────
 const hojeBR = hoje.slice(8, 10) + '/' + hoje.slice(5, 7) + '/' + hoje.slice(0, 4);
 const CAMINHOES = () => abaDeVeiculos([
