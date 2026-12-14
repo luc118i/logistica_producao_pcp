@@ -172,6 +172,8 @@ async function main() {
       await rodar(`T.botao('Programação', document.querySelector('#conteudo .abas.duas'))`);
       await esperar(`!!document.querySelector('#mes .cal')`, 'o calendário');
       await rodar(`[...document.querySelectorAll('#mes .cal-c')].find((b) => b.className.includes('hoje')).click()`);
+      await esperar(`!!document.querySelector('#mes .kanban .cartao-quadro')`, 'o dia em quadro');
+      await rodar(`T.botao('Lista', document.querySelector('#mes .visao-do-dia'))`);
       await esperar(`document.querySelectorAll('#mes .carro-do-dia').length > 0 && document.querySelectorAll('#mes .a-gerar-no-dia').length > 0`, 'o dia aberto');
       await rodar(`T.botao('‹ Calendário', document.getElementById('mes'))`);
       await rodar(`T.botao('Mensagem de um período', document.getElementById('consulta'))`);

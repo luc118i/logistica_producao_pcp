@@ -220,8 +220,6 @@
   .lf .cal-c.passou { border: 2px solid var(--erro); }
   .cal-resumo .cal-destino.passou { background: var(--erro-fundo); color: var(--erro); border-radius: 3px; padding: 0 3px; font-weight: 700; }
   .limite-do-mes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
-  .lf .abas.duas.tres { grid-template-columns: repeat(3, 1fr); }
-  @media (min-width: 600px) and (pointer: fine) { .lf .abas.duas.tres { grid-template-columns: repeat(3, 160px); } }
   #quadro { max-width: 1180px; margin-inline: auto; }
   .quadro-topo, .quadro-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); margin-bottom: var(--e-3); }
   .quadro-barra { position: sticky; top: 0; z-index: 3; }
@@ -242,6 +240,7 @@
   .marca-bot { font-size: var(--fs-xs); font-weight: 700; color: var(--aviso); }
   .cartao-quadro .passos { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin-top: var(--e-2); }
   .cartao-quadro .passos :last-child { margin-left: auto; }
+  .visao-do-dia .btn[aria-pressed="true"] { background: var(--primaria); color: var(--primaria-texto); }
   .cal-rodape { display: flex; justify-content: space-between; align-items: center; gap: var(--e-2) var(--e-3); flex-wrap: wrap; margin-top: var(--e-3); font-size: var(--fs-xs); color: var(--texto-3); }
   .cal-legenda { display: inline-flex; align-items: center; gap: 3px; }
   .cal-legenda i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--borda); background: var(--superficie); display: inline-block; }

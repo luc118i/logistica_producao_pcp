@@ -3,7 +3,7 @@
   var consulta = {
     parte: 'pedido', numero: '', achado: null, buscando: false, erro: '',
     de: '', ate: '', prog: null, lendo: false, erroProg: '', local: '', placa: '', texto: null, vez: 0, form: null, salvo: '',
-    modo: 'calendario', mes: '', dados: null, lendoMes: false, erroMes: '', dia: '', novoPedido: null, limite: { local: '', peso: '', problemas: [], gravando: false }
+    modo: 'calendario', mes: '', dados: null, lendoMes: false, erroMes: '', dia: '', visao: '', novoPedido: null, limite: { local: '', peso: '', problemas: [], gravando: false }
   };
   var DIAS_DA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -16,9 +16,20 @@
     if (!consulta.de) { consulta.de = hojeISO(); consulta.ate = daquiA(6); }
     consulta.dia = '';
     if (consulta.parte === 'programacao') carregarProgramacaoDaConsulta();
-    if (consulta.parte === 'quadro') carregarQuadro();
   }
-  function carregarProgramacaoDaConsulta() { if (consulta.modo === 'periodo') carregarProximas(); else carregarMes(consulta.mes); }
+  function carregarProgramacaoDaConsulta() {
+    if (consulta.modo === 'periodo') { carregarProximas(); return; }
+    carregarMes(consulta.mes);
+    if (consulta.dia && consulta.visao === 'quadro') carregarQuadro(consulta.dia);
+  }
+  /** Como o dia é mostrado: em quadro (padrão) ou em lista. A escolha fica guardada no aparelho. */
+  function visaoGuardada() { try { return localStorage.getItem('viagens.visao') === 'lista' ? 'lista' : 'quadro'; } catch (e) { return 'quadro'; } }
+  function trocarVisao(v) {
+    consulta.visao = v;
+    try { localStorage.setItem('viagens.visao', v); } catch (e) { /* sem armazenamento: vale até fechar */ }
+    redesenharMes();
+    if (v === 'quadro') carregarQuadro(consulta.dia); else carregarMes(consulta.mes);
+  }
 
   function desenharConsulta(m) {
     m.appendChild(h('h1', { texto: 'Viagens', tabindex: '-1', id: 'titulo' }));
@@ -30,15 +41,15 @@
       botao('+ Adicionar pedido', function () { abrirPedidoNovo(diaAberto()); }, 'primario'),
       botao('+ Nova viagem', function () { abrirViagem(0, diaAberto()); }, 'leve')
     ]));
-    var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação'], ['quadro', 'Andamento']];
-    m.appendChild(h('div', { 'class': 'abas duas tres', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
-      var b = botao(x[1], function () { consulta.salvo = ''; consulta.parte = x[0]; consulta.dia = ''; desenhar(); if (x[0] === 'programacao') carregarProgramacaoDaConsulta(); if (x[0] === 'quadro') carregarQuadro(); }, 'leve');
+    var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação']];
+    m.appendChild(h('div', { 'class': 'abas duas', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
+      var b = botao(x[1], function () { consulta.salvo = ''; consulta.parte = x[0]; consulta.dia = ''; desenhar(); if (x[0] === 'programacao') carregarProgramacaoDaConsulta(); }, 'leve');
       b.setAttribute('aria-pressed', consulta.parte === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'consulta:' + x[0]);
       return b;
     })));
     var caixa = h('div', { id: 'consulta' });
     m.appendChild(caixa);
-    if (consulta.parte === 'pedido') partePedido(caixa); else if (consulta.parte === 'quadro') parteDoQuadro(caixa); else parteDaProgramacao(caixa);
+    if (consulta.parte === 'pedido') partePedido(caixa); else parteDaProgramacao(caixa);
   }
 
   // ── consultar pedido ──
@@ -137,12 +148,14 @@
     var mes = iso.slice(0, 7);
     desenhar(); window.scrollTo(0, 0);
     if (!consulta.dados || consulta.dados.mes !== mes) carregarMes(mes);
+    if (consulta.visao === 'quadro') carregarQuadro(iso);
     var t = $('tituloDoDia'); if (t) t.focus({ preventScroll: true });
   }
 
   /** Um dia, na ordem em que interessa: os números, o que ainda não tem carro e depois cada carro com a sua carga. */
   function mostrarDia(saida, d) {
     var iso = consulta.dia;
+    if (!consulta.visao) consulta.visao = visaoGuardada();
     var dia = d.dias.filter(function (x) { return x.d === iso; })[0] || diaVazio(iso);
     var vizinho = function (n) { return function () { abrirDiaDaConsulta(diaVizinho(iso, n)); }; };
     var seta = function (texto, n, rotulo) { var b = botao(texto, vizinho(n), 'leve'); b.setAttribute('aria-label', rotulo); b.setAttribute('data-foco', 'seta:' + n); return b; };
@@ -156,6 +169,12 @@
       return h('div', { 'class': p[0] === 'A gerar' && p[1] ? 'falta' : '' }, [h('dt', { texto: p[0] }), h('dd', { 'class': 'num', texto: String(p[1]) })]);
     })));
 
+    saida.appendChild(h('div', { 'class': 'acoes mb-3 visao-do-dia', role: 'group', 'aria-label': 'Ver o dia como' }, [['quadro', 'Quadro'], ['lista', 'Lista']].map(function (x) {
+      var b = botao(x[1], function () { trocarVisao(x[0]); }, 'leve pequeno');
+      b.setAttribute('aria-pressed', consulta.visao === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'visao:' + x[0]);
+      return b;
+    })));
+
     var pedidos = function (linhas, aberto, titulo, chave) {
       return recolhivel({ classe: 'pedidos-do-dia', aberto: aberto, chave: chave, titulo: titulo }, [h('ul', { 'class': 'pedidos-carro' }, linhas.map(function (l) {
         var notas = [l.local, l.obs, l.repetido ? 'repetido em outra linha' : '', l.pesoErrado ? 'conferir peso: ' + l.pesoErrado : ''].filter(Boolean).join(' · ');
@@ -164,7 +183,9 @@
       }))]);
     };
 
-    if (dia.semCarro.length) {
+    var emQuadro = consulta.visao === 'quadro';
+    if (emQuadro) parteDoQuadro(saida);
+    if (!emQuadro && dia.semCarro.length) {
       saida.appendChild(h('h3', { 'class': 'titulo-lista', texto: 'Falta gerar · ' + quantidade(dia.semPlaca, 'pedido', 'pedidos') + ' · ' + toneladas(semCarroPeso) }));
       dia.semCarro.forEach(function (g) {
         saida.appendChild(h('section', { 'class': 'caixa a-gerar-no-dia' }, [
@@ -173,7 +194,7 @@
         ]));
       });
     }
-    if (dia.viagens.length) {
+    if (!emQuadro && dia.viagens.length) {
       saida.appendChild(h('h3', { 'class': 'titulo-lista', texto: 'Com veículo · ' + quantidade(dia.viagens.length, 'viagem', 'viagens') }));
       dia.viagens.forEach(function (v) {
         var carga = v.capacidade ? Math.round(v.peso / v.capacidade * 100) : 0;

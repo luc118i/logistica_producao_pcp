@@ -1,11 +1,11 @@
 <script>
-  // ── Quadro de andamento: os pedidos de um dia por etapa, até o registro do veículo ──
+  // ── O dia em quadro: os pedidos por etapa, até o registro do veículo (dentro do dia aberto no calendário) ──
   var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0 };
   var ETAPAS_DO_QUADRO = [
     ['falta', 'Falta jogar na separação'], ['separacao', 'Em separação'], ['conferencia', 'Aguardando conferência'],
     ['pronto', 'Pronto para gerar'], ['gerado', 'Gerado']
   ];
-  function naQuadro() { return naConsulta() && consulta.parte === 'quadro' && !!$('quadro'); }
+  function naQuadro() { return naConsulta() && !!consulta.dia && !!$('quadro'); }
 
   function carregarQuadro(data) {
     var vez = ++quadro.vez, outra = !!data && data !== quadro.data;
@@ -35,6 +35,7 @@
       if (r.ok) { quadro.marcados = {}; quadro.aviso = texto ? { tom: 'ok', texto: texto(r) } : null; }
       else quadro.aviso = { tom: 'erro', texto: r.problemas.join(' ') };
       carregarQuadro();
+      carregarMes(consulta.mes);   // os números do dia e do mês acompanham o que foi gravado
     }).catch(function (e) { quadro.gravando = false; quadro.aviso = { tom: 'erro', texto: 'Não sei se gravou: ' + e.message + ' Confira o quadro antes de tentar de novo.' }; carregarQuadro(); });
   }
   function moverCartoes(cartoes, etapa) {
@@ -63,14 +64,10 @@
 
   function mostrarQuadro(saida) {
     saida.textContent = '';
-    var data = quadro.data || hojeISO(), d = quadro.dados && quadro.dados.data === data ? quadro.dados : null;
-    var seta = function (texto, n, rotulo) { var b = botao(texto, function () { carregarQuadro(diaVizinho(data, n)); }, 'leve'); b.setAttribute('aria-label', rotulo); b.setAttribute('data-foco', 'quadroSeta:' + n); return b; };
-    var escolha = h('input', { type: 'date', 'aria-label': 'Dia da entrega', 'data-foco': 'quadroData' });
-    escolha.value = data;
-    escolha.addEventListener('change', function () { if (escolha.value) carregarQuadro(escolha.value); });
-    var atualizar = botao(quadro.lendo ? 'Atualizando…' : 'Atualizar', function () { carregarQuadro(); }, 'leve');
+    var data = consulta.dia, d = quadro.dados && quadro.dados.data === data ? quadro.dados : null;
+    var atualizar = botao(quadro.lendo ? 'Atualizando…' : 'Atualizar', function () { carregarQuadro(); carregarMes(consulta.mes); }, 'leve pequeno');
     atualizar.setAttribute('data-foco', 'quadroAtualizar');
-    saida.appendChild(h('div', { 'class': 'quadro-topo' }, [seta('‹', -1, 'Dia anterior'), escolha, seta('›', 1, 'Próximo dia'), h('strong', { texto: diaComSemana(data) + (d && data === d.hoje ? ' · hoje' : '') }), atualizar]));
+    saida.appendChild(h('div', { 'class': 'quadro-topo' }, [atualizar]));
     if (quadro.aviso) saida.appendChild(h('p', { 'class': 'nota ' + quadro.aviso.tom, role: quadro.aviso.tom === 'ok' ? 'status' : 'alert', texto: quadro.aviso.texto }));
     if (quadro.erro) saida.appendChild(h('p', { 'class': 'nota erro', role: 'alert', texto: 'Não consegui ler o quadro. ' + quadro.erro }));
     if (!d) { if (quadro.lendo) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Lendo o cronograma…' })); return; }
@@ -146,7 +143,7 @@
       c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
       c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
-      c.placa ? null : h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), passo(1, 'Avançar ›')])
+      h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), SESSAO.viagensEditor ? botaoDeEditar({ linha: c.linha, pedido: c.pedido }) : null, passo(1, 'Avançar ›')])
     ]);
     cartao.addEventListener('dragstart', function (ev) { ev.dataTransfer.setData('text/plain', String(c.linha)); });
     return cartao;
