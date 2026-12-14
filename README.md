@@ -181,3 +181,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p102: sob a trava, a APP_LANCAMENTOS é lida inteira uma vez por gravação (antes até 3 numa edição); depois de acrescentar, só a linha nova é relida.
 - p103: no celular, as etapas feitas ficam alinhadas com as outras; o título da tela não ganha moldura de foco; o resumo do dia não começa linha com "·"; o valor não se separa do "R$" na lista de pedidos.
 - p104: a tela foi dividida em partes: `EstiloTela.html` (aparência) e `TelaNucleo`, `TelaFila`, `TelaProgramacao`, `TelaLancados`, `TelaViagens`, `TelaRelatorio`, `TelaLancamento` e `TelaEnvio` (JavaScript, juntados por `incluirScript_` na ordem em que aparecem no `LancarFrete.html`). Teste automático da tela: `node tests/tela.js` (usa o Edge ou Chrome instalado).
+- p106: ao editar um manifesto, o rodapé ganhou **Cancelar**; o primeiro toque vira **Descartar?** e o segundo sai sem salvar. **Sair sem salvar**, no topo, continua.

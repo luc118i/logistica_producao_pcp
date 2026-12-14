@@ -50,6 +50,8 @@
     m.textContent = ''; seq = 0;
     desmontando = false;
     $('rodape').hidden = estado.passo === 1;
+    desarmarCancelar();
+    $('cancelarEdicao').hidden = !estado.edicao;
     mostrarRota();
     telaDoDia();
     if (!naViagens()) mostrarModalDoPedido();
@@ -62,6 +64,13 @@
     if (estado.passo === 4) passo4(m, c);
     $('avancar').textContent = ehFrota() ? 'Salvar entrega da frota' : estado.passo !== 4 ? 'Continuar' : estado.edicao ? 'Salvar alteração' : 'Confirmar';
     atualizar();
+  }
+  /** O Cancelar do rodapé pede um segundo toque: fica ao lado de Voltar, e um toque sem querer perderia a edição. */
+  var cancelarArmado = 0;
+  function desarmarCancelar() {
+    clearTimeout(cancelarArmado); cancelarArmado = 0;
+    var b = $('cancelarEdicao');
+    b.textContent = 'Cancelar'; b.classList.remove('cheio');
   }
   /** Clique numa etapa: voltar é livre; para adiante, para na primeira etapa do caminho que ainda tem pendência. */
   function irParaEtapa(destino) {
@@ -233,6 +242,13 @@
     alvo.focus();
   });
   $('voltar').addEventListener('click', function () { ir(ehFrota() && estado.passo === 3 ? 1 : estado.passo - 1); });
+  $('cancelarEdicao').addEventListener('click', function () {
+    if (cancelarArmado) { desarmarCancelar(); sairDaEdicao(); return; }
+    var b = $('cancelarEdicao');
+    b.textContent = 'Descartar?'; b.classList.add('cheio');
+    $('anuncio').textContent = 'Toque de novo para sair sem salvar.';
+    cancelarArmado = setTimeout(desarmarCancelar, 4000);
+  });
   $('pendencias').addEventListener('click', function () {
     var etapa = primeiraEtapaComPendencia(calcular());
     if (etapa && etapa !== estado.passo) ir(etapa);

@@ -384,8 +384,14 @@
     .viagem > .quem { grid-column: auto; }
   }
   .linha-motorista { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; }
-  .lf .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }
-  .lf .btn.perigo.cheio { color: var(--primaria-texto); background: var(--erro); }
+  .lf .btn.perigo, .lf-rod .btn.perigo { color: var(--erro); border: 1px solid var(--erro); background: var(--superficie); }
+  .lf .btn.perigo.cheio, .lf-rod .btn.perigo.cheio { color: var(--primaria-texto); background: var(--erro); }
+  /* com o Cancelar são três botões: no celular eles descem para uma linha só deles, sem cortar o Continuar */
+  @media (max-width: 599px) {
+    .lf-rod-linha:has(#cancelarEdicao:not([hidden])) { flex-wrap: wrap; row-gap: var(--e-2); }
+    .lf-rod-linha:has(#cancelarEdicao:not([hidden])) .total { flex: 1 0 100%; display: flex; justify-content: space-between; align-items: baseline; }
+    .lf-rod-linha:has(#cancelarEdicao:not([hidden])) .acoes { flex: 1 0 100%; justify-content: flex-end; }
+  }
   .campo input[readonly] { background: var(--superficie-afundada); color: var(--texto-3); }
 
   /* campos: foco visível, unidade dentro da caixa e uma linha de orientação embaixo */

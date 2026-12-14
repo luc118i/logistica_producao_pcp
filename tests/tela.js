@@ -147,6 +147,21 @@ async function main() {
       await ate(async () => (await linhas(175010)).length === 0, 'as linhas saírem da planilha');
     });
 
+    await passo('cancelar a edição pelo rodapé pede dois toques e não grava', async () => {
+      await rodar(`T.botao('Editar lançado', document.querySelector('nav'))`);
+      // o passo anterior deixou o topo no dia seguinte: volta para hoje
+      await rodar(`(() => { const d = new Date(), p = (n) => String(n).padStart(2, '0'), c = document.getElementById('rotaData');
+        c.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await esperar(`!!T.cartao(175002)`, 'um manifesto para editar');
+      const antes = JSON.stringify(await linhas(175002));
+      await rodar(`T.botao('Editar', T.cartao(175002))`);
+      await esperar(`T.titulo().startsWith('Editar manifesto')`, 'a edição abrir');
+      await rodar(`T.botao('Cancelar', document.getElementById('rodape'))`);
+      await rodar(`T.botao('Descartar?', document.getElementById('rodape'))`);
+      await esperar(`T.titulo() === 'Qual manifesto você vai editar?' && document.getElementById('rodape').hidden`, 'voltar à lista');
+      assert.strictEqual(JSON.stringify(await linhas(175002)), antes);
+    });
+
     await passo('as outras seções abrem', async () => {
       await rodar(`T.botao('Programação', document.querySelector('nav'))`);
       await esperar(`T.titulo() === 'Programação do dia' && !!document.querySelector('.painel-dia table')`, 'a Programação');
