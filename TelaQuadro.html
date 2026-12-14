@@ -1,0 +1,154 @@
+<script>
+  // ── Quadro de andamento: os pedidos de um dia por etapa, até o registro do veículo ──
+  var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0 };
+  var ETAPAS_DO_QUADRO = [
+    ['falta', 'Falta jogar na separação'], ['separacao', 'Em separação'], ['conferencia', 'Aguardando conferência'],
+    ['pronto', 'Pronto para gerar'], ['gerado', 'Gerado']
+  ];
+  function naQuadro() { return naConsulta() && consulta.parte === 'quadro' && !!$('quadro'); }
+
+  function carregarQuadro(data) {
+    var vez = ++quadro.vez, outra = !!data && data !== quadro.data;
+    quadro.data = data || quadro.data || hojeISO();
+    if (outra) { quadro.marcados = {}; quadro.aviso = null; }
+    quadro.lendo = true; quadro.erro = '';
+    redesenharQuadro();
+    servidor('lancViagensQuadro', [quadro.data]).then(function (r) {
+      if (vez !== quadro.vez) return;
+      quadro.lendo = false;
+      if (r.ok) quadro.dados = r; else quadro.erro = r.problemas.join(' ');
+      redesenharQuadro();
+    }).catch(function (e) { if (vez !== quadro.vez) return; quadro.lendo = false; quadro.erro = e.message; redesenharQuadro(); });
+  }
+  function redesenharQuadro() { var s = $('quadro'); if (s && naQuadro()) mantendoFoco([s], function () { mostrarQuadro(s); }); }
+
+  function cartoesDoQuadro() { return quadro.dados && quadro.dados.data === quadro.data ? quadro.dados.cartoes : []; }
+  function marcadosDoQuadro() { return cartoesDoQuadro().filter(function (c) { return quadro.marcados[c.linha]; }); }
+  function paraOServidor(c) { return { linha: c.linha, pedido: c.pedido, peso: c.peso, local: c.local, placa: c.placa }; }
+
+  /** Uma gravação de cada vez; no fim o quadro é lido de novo, com o que os outros fizeram. */
+  function gravarNoQuadro(funcao, envio, texto) {
+    if (quadro.gravando) return;
+    quadro.gravando = true; quadro.aviso = null; redesenharQuadro();
+    servidor(funcao, [envio]).then(function (r) {
+      quadro.gravando = false;
+      if (r.ok) { quadro.marcados = {}; quadro.aviso = texto ? { tom: 'ok', texto: texto(r) } : null; }
+      else quadro.aviso = { tom: 'erro', texto: r.problemas.join(' ') };
+      carregarQuadro();
+    }).catch(function (e) { quadro.gravando = false; quadro.aviso = { tom: 'erro', texto: 'Não sei se gravou: ' + e.message + ' Confira o quadro antes de tentar de novo.' }; carregarQuadro(); });
+  }
+  function moverCartoes(cartoes, etapa) {
+    var vao = cartoes.filter(function (c) { return !c.placa && c.etapa !== etapa; });
+    if (!vao.length) return;
+    gravarNoQuadro('lancViagensEtapa', { data: quadro.data, etapa: etapa, cartoes: vao.map(paraOServidor) });
+  }
+  function registrarVeiculo(cartoes) {
+    if (!quadro.veiculo) { quadro.aviso = { tom: 'erro', texto: 'Escolha o veículo em que a viagem foi gerada.' }; redesenharQuadro(); return; }
+    var placa = quadro.veiculo;
+    gravarNoQuadro('lancViagensPlaca', { data: quadro.data, placa: placa, linhas: cartoes.map(paraOServidor) }, function (r) {
+      quadro.veiculo = ''; return quantidade(r.mudadas, 'pedido gerado', 'pedidos gerados') + ' no veículo ' + placa + '.';
+    });
+  }
+  function mandarSelecionados(cartoes) {
+    gravarNoQuadro('lancViagensSeparacao', { idEnvio: novoId(), data: quadro.data, linhas: cartoes.map(paraOServidor) }, function (r) {
+      return quantidade(r.enviados, 'pedido enviado', 'pedidos enviados') + ' para a separação.' + (r.fora.length ? ' Sem número válido, ficaram de fora: ' + r.fora.length + '.' : '');
+    });
+  }
+
+  function parteDoQuadro(caixa) {
+    var saida = h('div', { id: 'quadro' });
+    caixa.appendChild(saida);
+    mostrarQuadro(saida);
+  }
+
+  function mostrarQuadro(saida) {
+    saida.textContent = '';
+    var data = quadro.data || hojeISO(), d = quadro.dados && quadro.dados.data === data ? quadro.dados : null;
+    var seta = function (texto, n, rotulo) { var b = botao(texto, function () { carregarQuadro(diaVizinho(data, n)); }, 'leve'); b.setAttribute('aria-label', rotulo); b.setAttribute('data-foco', 'quadroSeta:' + n); return b; };
+    var escolha = h('input', { type: 'date', 'aria-label': 'Dia da entrega', 'data-foco': 'quadroData' });
+    escolha.value = data;
+    escolha.addEventListener('change', function () { if (escolha.value) carregarQuadro(escolha.value); });
+    var atualizar = botao(quadro.lendo ? 'Atualizando…' : 'Atualizar', function () { carregarQuadro(); }, 'leve');
+    atualizar.setAttribute('data-foco', 'quadroAtualizar');
+    saida.appendChild(h('div', { 'class': 'quadro-topo' }, [seta('‹', -1, 'Dia anterior'), escolha, seta('›', 1, 'Próximo dia'), h('strong', { texto: diaComSemana(data) + (d && data === d.hoje ? ' · hoje' : '') }), atualizar]));
+    if (quadro.aviso) saida.appendChild(h('p', { 'class': 'nota ' + quadro.aviso.tom, role: quadro.aviso.tom === 'ok' ? 'status' : 'alert', texto: quadro.aviso.texto }));
+    if (quadro.erro) saida.appendChild(h('p', { 'class': 'nota erro', role: 'alert', texto: 'Não consegui ler o quadro. ' + quadro.erro }));
+    if (!d) { if (quadro.lendo) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Lendo o cronograma…' })); return; }
+    if (d.avisoDoBot) saida.appendChild(h('p', { 'class': 'nota aviso', texto: d.avisoDoBot }));
+    if (quadro.gravando) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Gravando…' }));
+    if (!d.cartoes.length) { saida.appendChild(h('p', { 'class': 'caixa meta', texto: 'Nenhum pedido neste dia.' })); return; }
+    barraDoQuadro(saida, d);
+    saida.appendChild(h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(d, e[0], e[1]); })));
+  }
+
+  /** O que fazer com os marcados: mover, mandar para a separação ou registrar o veículo. */
+  function barraDoQuadro(saida, d) {
+    var marcados = marcadosDoQuadro(), abertos = marcados.filter(function (c) { return !c.placa; });
+    if (!marcados.length) { saida.appendChild(h('p', { 'class': 'meta', texto: 'Marque os pedidos para mover vários de uma vez' + (SESSAO.viagensEditor ? ' ou registrar o veículo' : '') + '. No computador, dá para arrastar o cartão.' })); return; }
+    var peso = marcados.reduce(function (t, c) { return R.arred(t + c.peso); }, 0);
+    var mover = h('select', { 'aria-label': 'Mover os marcados para', 'data-foco': 'quadroMover' }, [h('option', { value: '', texto: 'Mover para…' })].concat(ETAPAS_DO_QUADRO.slice(0, 4).map(function (e) { return h('option', { value: e[0], texto: e[1] }); })));
+    mover.addEventListener('change', function () { if (mover.value) moverCartoes(abertos, mover.value); });
+    var itens = [h('strong', { 'class': 'num', texto: quantidade(marcados.length, 'marcado', 'marcados') + ' · ' + ton(peso) }), abertos.length ? mover : null];
+    if (SESSAO.viagensEditor) {
+      if (d.separacaoLigada && d.data >= d.hoje && abertos.length) itens.push(botao('Enviar para a separação', function () { mandarSelecionados(abertos); }));
+      var placas = h('select', { 'aria-label': 'Veículo em que a viagem foi gerada', 'data-foco': 'quadroVeiculo' }, [h('option', { value: '', texto: 'Veículo…' })].concat(d.veiculos.map(function (p) { return h('option', { value: p, texto: p }); })));
+      placas.value = quadro.veiculo;
+      placas.addEventListener('change', function () { quadro.veiculo = placas.value; });
+      itens.push(placas, botao('Registrar veículo', function () { registrarVeiculo(marcados); }, 'primario pequeno'));
+    }
+    itens.push(botao('Desmarcar', function () { quadro.marcados = {}; redesenharQuadro(); }));
+    saida.appendChild(h('div', { 'class': 'caixa quadro-barra' }, itens));
+  }
+
+  function colunaDoQuadro(d, etapa, titulo) {
+    var cartoes = d.cartoes.filter(function (c) { return c.etapa === etapa; })
+      .sort(function (a, b) { return a.local === b.local ? b.peso - a.peso : a.local < b.local ? -1 : 1; });
+    var peso = cartoes.reduce(function (t, c) { return R.arred(t + c.peso); }, 0);
+    var todos = null;
+    if (cartoes.length) {
+      todos = h('input', { type: 'checkbox', 'aria-label': 'Marcar todos de ' + titulo, 'data-foco': 'quadroTodos:' + etapa });
+      todos.checked = cartoes.every(function (c) { return quadro.marcados[c.linha]; });
+      todos.addEventListener('change', function () { cartoes.forEach(function (c) { if (todos.checked) quadro.marcados[c.linha] = true; else delete quadro.marcados[c.linha]; }); redesenharQuadro(); });
+    }
+    var coluna = h('section', { 'class': 'coluna-quadro ' + etapa, 'data-etapa': etapa }, [
+      h('h3', {}, [todos, h('span', { texto: titulo })]),
+      h('p', { 'class': 'meta num', texto: quantidade(cartoes.length, 'pedido', 'pedidos') + ' · ' + ton(peso) })
+    ].concat(cartoes.map(cartaoDoQuadro)));
+    if (etapa !== 'gerado') {
+      coluna.addEventListener('dragover', function (ev) { ev.preventDefault(); });
+      coluna.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        var linha = Number(ev.dataTransfer.getData('text/plain'));
+        // arrastar um dos marcados leva todos os marcados
+        moverCartoes(quadro.marcados[linha] ? marcadosDoQuadro() : cartoesDoQuadro().filter(function (c) { return c.linha === linha; }), etapa);
+      });
+    }
+    return coluna;
+  }
+
+  function cartaoDoQuadro(c) {
+    var numero = c.pedido ? milhar(String(c.pedido).replace(/[.\s]/g, '')) : 'sem número';
+    var marcar = h('input', { type: 'checkbox', 'aria-label': 'Marcar o pedido ' + numero, 'data-foco': 'quadroCartao:' + c.linha });
+    marcar.checked = !!quadro.marcados[c.linha];
+    marcar.addEventListener('change', function () { if (marcar.checked) quadro.marcados[c.linha] = true; else delete quadro.marcados[c.linha]; redesenharQuadro(); });
+    var indice = ETAPAS_DO_QUADRO.map(function (e) { return e[0]; }).indexOf(c.etapa);
+    var passo = function (n, texto) {
+      var destino = ETAPAS_DO_QUADRO[indice + n];
+      if (c.placa || !destino || destino[0] === 'gerado') return null;
+      var b = botao(texto, function () { moverCartoes([c], destino[0]); });
+      b.setAttribute('aria-label', 'Mover o pedido ' + numero + ' para ' + destino[1]);
+      return b;
+    };
+    var bot = c.situacao && !c.placa ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
+    var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa ? null : 'true', 'data-linha': String(c.linha) }, [
+      h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero }), h('span', { 'class': 'num', texto: c.peso > 0 ? kg(c.peso) : 'sem peso' })]),
+      h('p', { 'class': 'meta', texto: c.local || 'Sem destino' }),
+      c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
+      bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
+      c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
+      c.placa ? null : h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), passo(1, 'Avançar ›')])
+    ]);
+    cartao.addEventListener('dragstart', function (ev) { ev.dataTransfer.setData('text/plain', String(c.linha)); });
+    return cartao;
+  }
+</script>

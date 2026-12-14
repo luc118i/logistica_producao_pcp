@@ -1618,6 +1618,22 @@ teste('viagens: pedido sem número entra só com dia, peso e local, e o limite d
   assert.match(JSON.stringify((() => { try { return amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 5 }); } catch (e) { return e.message; } })()), /só consulta/);
 });
 
+teste('quadro: qualquer conta move o cartão, o veículo tira do quadro e a planilha mudada não move nada', () => {
+  const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
+  const ler = () => j(amb.ctx.lancViagensQuadro('2026-11-03'));
+  const inicio = ler();
+  assert.strictEqual(inicio.veiculos.length, 0);
+  const solto = inicio.cartoes.filter((c) => !c.placa)[0];
+  assert.strictEqual(solto.etapa, 'falta');
+  assert.strictEqual(inicio.cartoes.filter((c) => c.placa)[0].etapa, 'gerado');
+  assert.strictEqual(j(amb.ctx.lancViagensEtapa({ data: '2026-11-03', etapa: 'separacao', cartoes: [solto] })).ok, true);
+  assert.strictEqual(j(amb.ctx.lancViagensEtapa({ data: '2026-11-03', etapa: 'pronto', cartoes: [solto] })).ok, true);
+  const depois = ler().cartoes.filter((c) => c.linha === solto.linha)[0];
+  assert.deepStrictEqual([depois.etapa, depois.por], ['pronto', 'colaborador@soreparos.com.br']);
+  const errado = Object.assign({}, solto, { pedido: '9999999' });
+  assert.strictEqual(j(amb.ctx.lancViagensEtapa({ data: '2026-11-03', etapa: 'falta', cartoes: [errado] })).ok, false);
+});
+
 // ── capacidade do dia ───────────────────────────────────────────────────────
 const hojeBR = hoje.slice(8, 10) + '/' + hoje.slice(5, 7) + '/' + hoje.slice(0, 4);
 const CAMINHOES = () => abaDeVeiculos([

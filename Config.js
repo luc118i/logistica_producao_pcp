@@ -3,7 +3,7 @@
  * Cada pedido lançado vira uma linha na aba ENTREGA & TONELADA 2; o que não cabe nela fica nas abas APP_*.
  */
 var CONFIG = {
-  VERSAO: '2026-12-14 p114 (teste)',
+  VERSAO: '2026-12-14 p115 (teste)',
   NOME_APP: '[SR] Produção P.C.P',
 
   /**
@@ -67,7 +67,7 @@ var CONFIG = {
    * NA_TELA: mostra a seção Viagens. EDICAO: false deixa só a consulta (pedido, programação e mensagem); true traz o
    * calendário de 04/12/2026. EDITORES: só estas contas gravam na aba; as outras consultam.
    */
-  VIAGENS: { NA_TELA: true, EDICAO: false, EDITORES: ['transportesr@soreparos.com.br'], ABA: 'Cronograma de viagens 2', ABA_LIMITES: 'APP_LIMITES', LIMITE_MAXIMO: 500000, LINHAS_DO_CABECALHO: 40, PRIMEIRO_ANO: 2015, PESO_MAXIMO_LINHA: 20000, CAPACIDADE_MAXIMA: 15000 },
+  VIAGENS: { NA_TELA: true, EDICAO: false, EDITORES: ['transportesr@soreparos.com.br'], ABA: 'Cronograma de viagens 2', ABA_LIMITES: 'APP_LIMITES', LIMITE_MAXIMO: 500000, ABA_ANDAMENTO: 'APP_ANDAMENTO', ETAPAS: ['falta', 'separacao', 'conferencia', 'pronto'], LINHAS_DO_CABECALHO: 40, PRIMEIRO_ANO: 2015, PESO_MAXIMO_LINHA: 20000, CAPACIDADE_MAXIMA: 15000 },
 
   /** Abas lidas (nunca escritas) na planilha do controle de terceirizados: propriedade de script CONTROLE_PLANILHA_ID. */
   CONTROLE: { ABA_PAGAMENTOS: 'APP_PAGAMENTOS', ABA_TERCEIROS: 'APP_TERCEIROS' },
@@ -196,6 +196,14 @@ var CAMPOS_PROGRAMACAO = [
 var CAMPOS_LIMITE = [
   { id: 'local', titulo: 'Local', tipo: 'texto' },
   { id: 'limite', titulo: 'Limite por dia (kg)', tipo: 'numero' }
+];
+/** Etapas do quadro de andamento movidas à mão (Quadro.js). A aba é criada no primeiro cartão movido. */
+var CAMPOS_ANDAMENTO = [
+  { id: 'data', titulo: 'Data da entrega', tipo: 'texto' },
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'etapa', titulo: 'Etapa', tipo: 'texto' },
+  { id: 'atualizadoEm', titulo: 'Atualizado em', tipo: 'texto' },
+  { id: 'por', titulo: 'Por', tipo: 'texto' }
 ];
 /** O que o bot de ligações envia: sem nome, telefone, endereço ou observação. */
 var CAMPOS_PEDIDO_BOT = [

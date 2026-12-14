@@ -16,6 +16,7 @@
     if (!consulta.de) { consulta.de = hojeISO(); consulta.ate = daquiA(6); }
     consulta.dia = '';
     if (consulta.parte === 'programacao') carregarProgramacaoDaConsulta();
+    if (consulta.parte === 'quadro') carregarQuadro();
   }
   function carregarProgramacaoDaConsulta() { if (consulta.modo === 'periodo') carregarProximas(); else carregarMes(consulta.mes); }
 
@@ -29,15 +30,15 @@
       botao('+ Adicionar pedido', function () { abrirPedidoNovo(diaAberto()); }, 'primario'),
       botao('+ Nova viagem', function () { abrirViagem(0, diaAberto()); }, 'leve')
     ]));
-    var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação']];
-    m.appendChild(h('div', { 'class': 'abas duas', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
-      var b = botao(x[1], function () { consulta.salvo = ''; consulta.parte = x[0]; consulta.dia = ''; desenhar(); if (x[0] === 'programacao') carregarProgramacaoDaConsulta(); }, 'leve');
+    var partes = [['pedido', 'Consultar pedido'], ['programacao', 'Programação'], ['quadro', 'Andamento']];
+    m.appendChild(h('div', { 'class': 'abas duas tres', role: 'group', 'aria-label': 'Viagens' }, partes.map(function (x) {
+      var b = botao(x[1], function () { consulta.salvo = ''; consulta.parte = x[0]; consulta.dia = ''; desenhar(); if (x[0] === 'programacao') carregarProgramacaoDaConsulta(); if (x[0] === 'quadro') carregarQuadro(); }, 'leve');
       b.setAttribute('aria-pressed', consulta.parte === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'consulta:' + x[0]);
       return b;
     })));
     var caixa = h('div', { id: 'consulta' });
     m.appendChild(caixa);
-    if (consulta.parte === 'pedido') partePedido(caixa); else parteDaProgramacao(caixa);
+    if (consulta.parte === 'pedido') partePedido(caixa); else if (consulta.parte === 'quadro') parteDoQuadro(caixa); else parteDaProgramacao(caixa);
   }
 
   // ── consultar pedido ──
