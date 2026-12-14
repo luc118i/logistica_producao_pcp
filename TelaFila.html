@@ -367,6 +367,7 @@
       var r = rotas[x.rota] = rotas[x.rota] || { nome: x.rota, peso: 0, pedidos: [] };
       r.peso = R.arred(r.peso + x.peso); r.pedidos.push(x);
     });
+    if (p.pendencias.pedidos) caixa.appendChild(h('p', { 'class': 'meta num', texto: 'Destes, pendências: ' + quantidade(p.pendencias.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendencias.peso) }));
     var outra = {};
     (p.emOutraData || []).forEach(function (x) { outra[x.pedido] = x; });
     caixa.appendChild(h('p', { 'class': 'meta num', role: 'status', texto: quantidade(p.pendente.pedidos, 'pedido', 'pedidos') + ' · ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' em ' + dataBR(dataDoTopo) }));
@@ -376,7 +377,7 @@
         h('div', { 'class': 'topo' }, [h('h2', { texto: r.nome || 'Sem rota' }), h('strong', { 'class': 'num', texto: ton(r.peso) })]),
         h('p', { 'class': 'meta', texto: quantidade(r.pedidos.length, 'pedido', 'pedidos') }),
         h('ul', { 'class': 'pedidos-carro' }, r.pedidos.sort(function (a, b) { return b.peso - a.peso || a.pedido - b.pedido; }).map(function (x) {
-          var notas = [x.prazo, x.status, outra[x.pedido] ? 'no manifesto ' + milhar(outra[x.pedido].manifesto) + ' de ' + dataBR(outra[x.pedido].data) : ''].filter(Boolean).join(' · ');
+          var notas = [x.pendencia ? 'Pendência' : '', x.prazo, x.status, outra[x.pedido] ? 'no manifesto ' + milhar(outra[x.pedido].manifesto) + ' de ' + dataBR(outra[x.pedido].data) : ''].filter(Boolean).join(' · ');
           return h('li', {}, [h('span', {}, [h('span', { 'class': 'num', texto: milhar(x.pedido) }), h('small', { 'class': 'meta', texto: ' ' + notas })]), h('span', { 'class': 'num', texto: x.peso > 0 ? kg(x.peso) : 'sem peso' })]);
         }))
       ]));

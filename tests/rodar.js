@@ -1593,6 +1593,14 @@ teste('pedidos a gerar: a lista leva a rota e o peso, sem o que já foi gerado',
   assert.deepStrictEqual(p.aGerar.map((x) => [x.pedido, x.rota, x.peso, x.prazo]), [[6000001, 'SUL', 100, 'D1'], [6000002, 'NORTE', 900, 'D']]);
 });
 
+teste('pendência do bot soma no a gerar, é entrega à parte e não é escondida pelo "Já gerado" antigo', () => {
+  const amb = comAbas({ pedidosBot: [[6000001, 'D', 'g1', 100, '', hoje], [6000002, 'D3', 'P:g1', 900, '', hoje]] });
+  abaStatus(amb, [[6000002, '02/01/2026', 'Já gerado', '', '', '', '', '', '', '', '', '']]);
+  const p = j(amb.ctx.lancDemanda(hoje)).painel;
+  assert.deepStrictEqual([p.pendente.pedidos, p.pendente.entregas, p.pendente.peso], [2, 2, 1000]);
+  assert.deepStrictEqual(p.pendencias, { pedidos: 1, entregas: 1, peso: 900 });
+});
+
 // ── capacidade do dia ───────────────────────────────────────────────────────
 const hojeBR = hoje.slice(8, 10) + '/' + hoje.slice(5, 7) + '/' + hoje.slice(0, 4);
 const CAMINHOES = () => abaDeVeiculos([

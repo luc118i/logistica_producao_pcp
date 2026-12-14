@@ -55,7 +55,10 @@ function progInfoPedidos_(semCache) {
     var por = semCache ? null : progCacheLer_();
     if (!por) {
       por = {};
-      repoLerPedidosDoBot_().forEach(function (l) { por[l.pedido] = { prazo: normalizar(l.prazo).replace(/ /g, ''), grupo: l.grupo, data: String(l.dataEntrega || ''), peso: Number(l.peso) > 0 ? Number(l.peso) : 0, rota: progRotaDoBot_(l.rota) }; });
+      repoLerPedidosDoBot_().forEach(function (l) { por[l.pedido] = { prazo: normalizar(l.prazo).replace(/ /g, ''), grupo: l.grupo, data: String(l.dataEntrega || ''), peso: Number(l.peso) > 0 ? Number(l.peso) : 0, rota: progRotaDoBot_(l.rota) };
+        // o bot marca a entrega que voltou com "P:" na frente do código do grupo
+        if (/^P:/.test(String(l.grupo))) { por[l.pedido].pendencia = true; por[l.pedido].grupo = String(l.grupo).slice(2); }
+      });
       if (progMarcarSemConfirmacao_(por)) progCacheGravar_(por);
     }
     return (PEDIDOS_DO_BOT = { por: por, indisponivel: '' });
@@ -76,6 +79,8 @@ function progMarcarSemConfirmacao_(por) {
     (repoLerStatusDoBot_() || []).forEach(function (l) {
       var n = Number(String(l.pedido).replace(/\D/g, ''));
       if (!por[n]) return;
+      // a entrega que voltou já foi gerada uma vez: só a leitura da nova data diz se foi gerada de novo
+      if (por[n].pendencia && progIsoDaData_(l.dataEntrega) !== progIsoDaData_(por[n].data)) return;
       if (!qualquer[n]) qualquer[n] = l;
       if (!daData[n] && progIsoDaData_(l.dataEntrega) === progIsoDaData_(por[n].data)) daData[n] = l;
     });
@@ -323,11 +328,12 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   var vazio = function () { return { pedidos: 0, entregas: 0, peso: 0, d: 0, d1: 0, d3: 0 }; }, total = vazio(), gerado = vazio(), pendente = vazio();
   var semConfirmacao = 0, pesoAberto = 0, entregasComAberto = {}, entregasConfirmadas = {}, pedidosAbertos = [];
   // entrega = pedidos do mesmo grupo (cliente e endereço), como na Janela do bot; fica pendente enquanto faltar um pedido dela
-  var entregas = {}, aGerar = [];
+  var entregas = {}, aGerar = [], pendencias = { pedidos: 0, peso: 0 }, gruposPendentes = {};
   Object.keys(info.por).forEach(function (n) {
     var x = info.por[n];
     if (progIsoDaData_(x.data) !== data) return;
-    var chave = x.grupo ? 'g' + x.grupo : 'p' + n, feito = !!(gerados[n] || x.jaGerado);
+    // como na contagem do bot, a pendência é uma entrega à parte, mesmo sendo do mesmo cliente de uma entrega comum
+    var chave = (x.pendencia ? 'r' : '') + (x.grupo ? 'g' + x.grupo : 'p' + n), feito = !!(gerados[n] || x.jaGerado);
     if (!feito && deOutraData[n]) emOutraData.push(deOutraData[n]);   // avisa mesmo sem confirmação
     // aberto ou parcial conta, como na contagem do bot; fica anotado à parte o que ainda não foi confirmado
     if (x.aberto && !feito) {
@@ -336,7 +342,8 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
     } else entregasConfirmadas[chave] = true;
     var prazo = x.prazo === 'D1' ? 'd1' : x.prazo === 'D' ? 'd' : 'd3';
     if (pendentes && !feito) pendentes.push({ pedido: Number(n), grupo: chave, prazo: prazo, peso: x.peso || 0 });   // para a capacidade do dia
-    if (!feito) aGerar.push({ pedido: Number(n), rota: x.rota || '', peso: x.peso || 0, prazo: prazo.toUpperCase(), grupo: chave, status: x.aberto ? x.situacao || '' : '' });
+    if (!feito && x.pendencia) { pendencias.pedidos++; pendencias.peso = arredondar2(pendencias.peso + (x.peso || 0)); gruposPendentes[chave] = true; }
+    if (!feito) aGerar.push({ pendencia: !!x.pendencia, pedido: Number(n), rota: x.rota || '', peso: x.peso || 0, prazo: prazo.toUpperCase(), grupo: chave, status: x.aberto ? x.situacao || '' : '' });
     [total, feito ? gerado : pendente].forEach(function (a) { a.pedidos++; a.peso += x.peso || 0; a[prazo]++; });
     entregas[chave] = entregas[chave] || !feito;
   });
@@ -346,7 +353,7 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   [total, gerado, pendente].forEach(function (a) { a.peso = arredondar2(a.peso); });
   // o que a lista do bot tem, para explicar um dia zerado: quantos pedidos e de que datas a que datas
   var datas = Object.keys(info.por).map(function (n) { return progIsoDaData_(info.por[n].data); }).filter(Boolean).sort();
-  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosAbertos: pedidosAbertos.sort(function (a, b) { return a.pedido - b.pedido; }), abertos: abertos, aGerar: aGerar, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
+  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosAbertos: pedidosAbertos.sort(function (a, b) { return a.pedido - b.pedido; }), abertos: abertos, aGerar: aGerar, pendencias: { pedidos: pendencias.pedidos, entregas: Object.keys(gruposPendentes).length, peso: pendencias.peso }, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
 }
 
 function lancProgramacao(data) {
