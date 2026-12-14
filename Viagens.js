@@ -168,6 +168,7 @@ function viagensDoMes_(mes) {
   r.primeiro = meses[0]; r.ultimo = meses[meses.length - 1] > adiante ? meses[meses.length - 1] : adiante;
   r.veiculos = viagensListaDeVeiculos_().map(function (p) { var v = veiculo(p); return { placa: p, tipo: v.tipo, capacidade: v.capacidade }; });
   r.locais = viagensLocaisComuns_(linhas);
+  r.limites = viagensLimites_();
   r.tituloDaPlaca = col.tituloDaPlaca;
   r.frota = progPlacasDaFrota_();
   r.dias = viagensAgrupar_(doMes, function (l) { return l.data; })
@@ -195,6 +196,44 @@ function viagensLocaisComuns_(linhas) {
   var vezes = {};
   linhas.slice(-2000).forEach(function (l) { if (l.local) vezes[l.local] = (vezes[l.local] || 0) + 1; });
   return Object.keys(vezes).sort(function (a, b) { return vezes[b] - vezes[a] || (a < b ? -1 : 1); }).slice(0, 40);
+}
+
+// ── limite de peso por destino ──────────────────────────────────────────────
+
+/** {destino: kg por dia}. Sem a aba, não há limite nenhum. */
+function viagensLimites_() {
+  var por = {};
+  if (!planilha_().getSheetByName(CONFIG.VIAGENS.ABA_LIMITES)) return por;
+  lerAba_(CONFIG.VIAGENS.ABA_LIMITES, CAMPOS_LIMITE).objetos.forEach(function (o) {
+    var k = viagensLocal_(o.local);
+    if (k && o.limite > 0) por[k] = o.limite;
+  });
+  return por;
+}
+
+/** Grava, troca ou (com limite 0) tira o limite de um destino. @param envio {local, limite em kg} */
+function lancViagensLimite(envio) {
+  return api_('lancViagensLimite', function () {
+    var usuario = viagensExigirEditor_(), e = envio || {}, local = viagensLocal_(String(e.local || '').slice(0, 60));
+    var limite = typeof e.limite === 'number' && isFinite(e.limite) ? arredondar2(e.limite) : -1;
+    if (!local) return { ok: false, problemas: ['Informe o destino.'] };
+    if (limite < 0 || limite > CONFIG.VIAGENS.LIMITE_MAXIMO) return { ok: false, problemas: ['Informe o limite em quilos, até ' + CONFIG.VIAGENS.LIMITE_MAXIMO + ' kg.'] };
+    return lancComTrava_(function () {
+      var nome = CONFIG.VIAGENS.ABA_LIMITES;
+      if (!planilha_().getSheetByName(nome)) criarAba_(nome, CAMPOS_LIMITE);
+      var aba = lerAba_(nome, CAMPOS_LIMITE);
+      var iguais = aba.objetos.filter(function (o) { return viagensLocal_(o.local) === local; });
+      var linha = iguais.length ? iguais[0]._linha : 0;
+      var apagar = function (n) { aba.sheet.getRange(n, 1, 1, aba.largura).setValues([new Array(aba.largura).fill('')]); };
+      iguais.slice(1).forEach(function (o) { apagar(o._linha); });
+      if (!limite) { if (linha) apagar(linha); }
+      else if (linha) aba.sheet.getRange(linha, aba.mapa.limite).setValue(limite);
+      else anexarLinhas_(aba.sheet, [linhaDeObjeto_({ local: textoSeguro(local, 60), limite: limite }, CAMPOS_LIMITE, aba.mapa, aba.largura)]);
+      SpreadsheetApp.flush();
+      registrarLog_('VIAGEM limite', usuario, local + ': ' + (limite ? limite + ' kg por dia' : 'sem limite'));
+      return { ok: true, limites: viagensLimites_() };
+    });
+  });
 }
 
 // ── consulta (só leitura) ───────────────────────────────────────────────────
@@ -503,7 +542,8 @@ function lancViagensAdicionar(envio) {
     var obs = String(e.obs || '').trim().slice(0, 120), placa = String(e.placa || '').trim(), frete = String(e.frete || '').trim().slice(0, 200);
     var retorno = e.retorno === true, entregue = !!placa; // com placa a viagem está gerada
     if (!data) problemas.push('Data inválida.');
-    if (!new RegExp('^[1-9]\\d{' + (R.DIGITOS.pedido - 1) + '}$').test(pedido)) problemas.push('O pedido tem ' + R.DIGITOS.pedido + ' dígitos.');
+    // o pedido novo pode entrar só com dia, peso e destino; o número, se vier, é conferido
+    if (pedido && !new RegExp('^[1-9]\\d{' + (R.DIGITOS.pedido - 1) + '}$').test(pedido)) problemas.push('O pedido tem ' + R.DIGITOS.pedido + ' dígitos.');
     if (!(peso > 0)) problemas.push('Informe o peso em quilos.');
     else if (peso > CONFIG.VIAGENS.PESO_MAXIMO_LINHA) problemas.push('O peso de um pedido não passa de ' + CONFIG.VIAGENS.PESO_MAXIMO_LINHA + ' kg. Confira.');
     if (!local) problemas.push('Informe o destino.');
@@ -518,21 +558,27 @@ function lancViagensAdicionar(envio) {
         if (!da) return { ok: false, problemas: ['A placa ' + placa + ' não está na lista da aba CONFIG.'] };
         placa = da;
       }
-      var mesmos = linhas.filter(function (l) { return l.pedido.replace(/[.\s]/g, '') === pedido; });
+      var mesmos = pedido ? linhas.filter(function (l) { return l.pedido.replace(/[.\s]/g, '') === pedido; }) : [];
       var noDia = mesmos.filter(function (l) { return l.data === data; })[0];
       if (noDia) {
         // reenvio do mesmo lançamento (a resposta se perdeu): não repete a linha
         if (noDia.peso === peso && noDia.local === local && placaChave(noDia.placa) === placaChave(placa)) return { ok: true, repetido: true, linha: noDia.linha };
         return { ok: false, problemas: ['O pedido ' + pedido + ' já está neste dia (linha ' + noDia.linha + ').'] };
       }
-      if (mesmos.length && !e.confirmado) {
-        return { ok: false, problemas: [], confirmar: 'O pedido ' + pedido + ' também está em ' + mesmos.slice(-5).map(function (l) { return viagensDataBR_(l.data) + ' (linha ' + l.linha + ')'; }).join(', ') + '.' };
+      if (!e.confirmado) {
+        var avisos = [], doDia = linhas.filter(function (l) { return l.data === data && l.local === local; });
+        if (mesmos.length) avisos.push('O pedido ' + pedido + ' também está em ' + mesmos.slice(-5).map(function (l) { return viagensDataBR_(l.data) + ' (linha ' + l.linha + ')'; }).join(', ') + '.');
+        var gemea = !pedido && doDia.filter(function (l) { return !l.pedido && l.peso === peso && placaChave(l.placa) === placaChave(placa); })[0];
+        if (gemea) avisos.push('Já existe um pedido sem número com esse peso para ' + local + ' neste dia (linha ' + gemea.linha + ').');
+        var limite = viagensLimites_()[local], total = arredondar2(viagensSoma_(doDia).peso + peso);
+        if (limite && total > limite) avisos.push(local + ' em ' + viagensDataBR_(data) + ' ficará com ' + total + ' kg, acima do limite de ' + limite + ' kg por dia.');
+        if (avisos.length) return { ok: false, problemas: [], confirmar: avisos.join(' ') };
       }
       var linha = viagensLinhaLivre_(a, linhas);
       var escrever = function (c, v) { if (c >= 0 && v !== '') a.sh.getRange(linha, c + 1).setValue(v); };
       a.sh.getRange(linha, a.col.data + 1).setNumberFormats([['dd/mm/yyyy']]);
       escrever(a.col.data, paraCelula_(data, 'data'));
-      escrever(a.col.pedido, Number(pedido));
+      escrever(a.col.pedido, pedido ? Number(pedido) : '');
       escrever(a.col.peso, peso);
       escrever(a.col.placa, placa);
       escrever(a.col.local, textoSeguro(local, 60));
@@ -542,7 +588,7 @@ function lancViagensAdicionar(envio) {
       if (retorno) escrever(a.col.retorno, true);
       if (entregue) escrever(a.col.entregue, true);
       SpreadsheetApp.flush();
-      registrarLog_('VIAGEM pedido novo', usuario, 'linha ' + linha + ', ' + viagensDataBR_(data) + ', pedido ' + pedido + ', ' + peso + ' kg, ' + local + (placa ? ', ' + placa : '') + (retorno ? ', retorno' : '') + (entregue ? ', entregue' : ''));
+      registrarLog_('VIAGEM pedido novo', usuario, 'linha ' + linha + ', ' + viagensDataBR_(data) + ', pedido ' + (pedido || 'sem número') + ', ' + peso + ' kg, ' + local + (placa ? ', ' + placa : '') + (retorno ? ', retorno' : '') + (entregue ? ', entregue' : ''));
       return { ok: true, linha: linha };
     });
   });

@@ -1601,6 +1601,23 @@ teste('pendência do bot soma no a gerar, é entrega à parte e não é escondid
   assert.deepStrictEqual(p.pendencias, { pedidos: 1, entregas: 1, peso: 900 });
 });
 
+teste('viagens: pedido sem número entra só com dia, peso e local, e o limite de peso avisa antes de gravar', () => {
+  const aba = cronograma(), amb = comEditor({ abas: [aba] });
+  const lim = j(amb.ctx.lancViagensLimite({ local: 'posse (go)', limite: 1000 }));
+  assert.deepStrictEqual(lim.limites, { 'POSSE-GO': 1000 });
+  const novo = { data: '2026-11-12', pedido: '', peso: 900, local: 'POSSE-GO' };
+  const a = j(amb.ctx.lancViagensAdicionar(Object.assign({ confirmado: true }, novo)));
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.deepStrictEqual(j(amb.ctx.lancViagens('2026-11')).limites, { 'POSSE-GO': 1000 });
+  const b = j(amb.ctx.lancViagensAdicionar(novo));
+  assert.match(b.confirmar, /sem número/);
+  assert.match(b.confirmar, /acima do limite de 1000 kg/);
+  assert.strictEqual(j(amb.ctx.lancViagensAdicionar(Object.assign({ confirmado: true }, novo))).linha, a.linha + 1);
+  assert.deepStrictEqual(j(amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 0 })).limites, {});
+  amb.entrar('pcp@soreparos.com.br');
+  assert.match(JSON.stringify((() => { try { return amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 5 }); } catch (e) { return e.message; } })()), /só consulta/);
+});
+
 // ── capacidade do dia ───────────────────────────────────────────────────────
 const hojeBR = hoje.slice(8, 10) + '/' + hoje.slice(5, 7) + '/' + hoje.slice(0, 4);
 const CAMINHOES = () => abaDeVeiculos([

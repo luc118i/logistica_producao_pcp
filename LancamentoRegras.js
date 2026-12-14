@@ -61,7 +61,7 @@ function criarRegrasLancamento_(config) {
     viagensPorCarro(linhas).forEach(function (g) {
       if (g.data !== dia) { dia = g.data; var p = dia.split('-'); saida.push('', '📅 *' + semana[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + ', ' + p[2] + '/' + p[1] + '*'); }
       saida.push('', '🚚 Veículo: ' + (g.placa || 'a definir'), '📍 Destino: ' + (g.local || 'não informado'), 'Pedidos:');
-      g.linhas.forEach(function (l) { saida.push('• ' + milhar(l.pedido) + ' — ' + (l.peso > 0 ? quilos(l.peso) : 'peso não informado')); });
+      g.linhas.forEach(function (l) { saida.push('• ' + (l.pedido ? milhar(l.pedido) : 'sem número') + ' — ' + (l.peso > 0 ? quilos(l.peso) : 'peso não informado')); });
       saida.push('⚖️ Peso total: ' + quilos(g.peso));
     });
     return saida.join('\n');

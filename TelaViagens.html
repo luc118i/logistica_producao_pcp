@@ -111,14 +111,23 @@
     });
     return Object.keys(por).map(function (k) { return por[k]; }).sort(function (a, b) { return b.pedidos - a.pedidos || b.peso - a.peso || (a.nome < b.nome ? -1 : 1); });
   }
+  /** Os destinos do dia que passaram do limite de peso cadastrado. */
+  function acimaDoLimite(x, limites) {
+    return destinosDoDia(x).filter(function (g) { return limites && limites[g.nome] && g.peso > limites[g.nome]; })
+      .map(function (g) { return { nome: g.nome, peso: g.peso, limite: limites[g.nome] }; });
+  }
+  function frasesDoLimite(x, limites) { return acimaDoLimite(x, limites).map(function (a) { return a.nome + ' ' + pesoNoCard(a.peso) + ' (limite ' + pesoNoCard(a.limite) + ')'; }); }
   /** Peso que cabe no card: abaixo de uma tonelada em quilos, para não virar "0 t". */
   function pesoNoCard(n) { return !n ? 'sem peso' : n < 1000 ? Math.round(n) + ' kg' : toneladas(n); }
   /** O corpo do card: para onde vai (destino, pedidos e peso) e, embaixo, o que falta gerar e os carros já gerados. */
-  function resumoDoDia(x) {
-    var destinos = destinosDoDia(x), cabem = destinos.length > 4 ? 3 : 4, resto = destinos.slice(cabem);
+  function resumoDoDia(x, limites) {
+    var passou = {};
+    acimaDoLimite(x, limites).forEach(function (a) { passou[a.nome] = true; });
+    // quem passou do limite vem na frente, para não ficar escondido no "+ N destinos"
+    var destinos = destinosDoDia(x).sort(function (a, b) { return (passou[b.nome] ? 1 : 0) - (passou[a.nome] ? 1 : 0); }), cabem = destinos.length > 4 ? 3 : 4, resto = destinos.slice(cabem);
     // o estado (-GO) fica de fora para o destino caber na célula; o dia aberto mostra inteiro
     var itens = destinos.slice(0, cabem).map(function (g) {
-      return h('span', { 'class': 'cal-destino' }, [h('span', { texto: g.nome.replace(/-[A-Z]{2}$/, '') }), h('b', { texto: g.pedidos + ' · ' + pesoNoCard(g.peso) })]);
+      return h('span', { 'class': 'cal-destino' + (passou[g.nome] ? ' passou' : '') }, [h('span', { texto: g.nome.replace(/-[A-Z]{2}$/, '') }), h('b', { texto: g.pedidos + ' · ' + pesoNoCard(g.peso) })]);
     });
     if (resto.length) itens.push(h('span', { texto: '+ ' + resto.length + ' destinos (' + quantidade(resto.reduce(function (n, g) { return n + g.pedidos; }, 0), 'pedido', 'pedidos') + ')' }));
     var pe = [];
@@ -134,6 +143,13 @@
     return h('div', { 'class': 'a-gerar-adiante' }, [h('strong', { texto: 'A gerar de hoje em diante:' })].concat(dias.slice(0, 10).map(function (x) {
       return botaoDeViagens((x.d === d.hoje ? 'Hoje' : dataBR(x.d).slice(0, 5)) + ' · ' + quantidade(x.semPlaca, 'pedido', 'pedidos'), function () { o.abrir(x.d, 'gerar'); }, 'gerar:' + x.d);
     }), dias.length > 10 ? [h('span', { 'class': 'meta', texto: '+ ' + (dias.length - 10) + ' dias' })] : []));
+  }
+  function avisoDoLimite(d, o) {
+    var dias = d.dias.filter(function (x) { return x.d >= d.hoje && acimaDoLimite(x, d.limites).length; });
+    if (!dias.length) return null;
+    return h('div', { 'class': 'nota aviso limite-do-mes' }, [h('strong', { texto: 'Acima do limite de peso, de hoje em diante' })].concat(dias.map(function (x) {
+      return botaoDeViagens(dataBR(x.d).slice(0, 5) + ' · ' + frasesDoLimite(x, d.limites).join(', '), function () { o.abrir(x.d); }, 'limite:' + x.d);
+    })));
   }
   /** @param o quem usa o calendário: {irMes(mes), abrir(dia, filtro), atualizando}; sem ele, é a tela antiga. */
   function calendarioDeViagens(d, o) {
@@ -154,12 +170,13 @@
     for (var i = 0; i < antes; i++) grade.appendChild(h('div', { 'aria-hidden': 'true' }));
     for (var n = 1; n <= nDias; n++) {
       var iso = d.mes + '-' + String(n + 100).slice(1), x = porDia[iso];
+      var passaram = x ? frasesDoLimite(x, d.limites) : [];
       var dica = dataBR(iso) + ': ' + (x ? quantidade(x.pedidos, 'pedido', 'pedidos') + ', ' + toneladas(x.peso) + ', ' + quantidade(x.viagens.length, 'viagem gerada', 'viagens geradas') + (x.semPlaca ? ', ' + x.semPlaca + ' a gerar' : '') + (x.conferir ? ', tem peso para conferir' : '') +
-        '. Destinos: ' + destinosDoDia(x).map(function (g) { return g.nome + ' ' + g.pedidos + ' (' + pesoNoCard(g.peso) + ')'; }).join(', ') : 'sem pedidos');
-      grade.appendChild(h('button', { type: 'button', 'class': 'cal-c n' + nivel(x ? x.pedidos : 0) + (iso === d.hoje ? ' hoje' : ''), title: dica, 'aria-label': dica + '. Abrir o dia', 'data-foco': 'dia:' + iso, onclick: (function (quando) { return function () { o.abrir(quando); }; })(iso) }, [
-        h('span', { 'class': 'cal-dia' }, [dataBR(iso).slice(0, 5), x && x.conferir ? h('span', { 'class': 'cal-alerta', 'aria-hidden': 'true', texto: '!' }) : null]),
+        '. Destinos: ' + destinosDoDia(x).map(function (g) { return g.nome + ' ' + g.pedidos + ' (' + pesoNoCard(g.peso) + ')'; }).join(', ') : 'sem pedidos') + (passaram.length ? '. Acima do limite: ' + passaram.join(', ') : '');
+      grade.appendChild(h('button', { type: 'button', 'class': 'cal-c n' + nivel(x ? x.pedidos : 0) + (iso === d.hoje ? ' hoje' : '') + (passaram.length ? ' passou' : ''), title: dica, 'aria-label': dica + '. Abrir o dia', 'data-foco': 'dia:' + iso, onclick: (function (quando) { return function () { o.abrir(quando); }; })(iso) }, [
+        h('span', { 'class': 'cal-dia' }, [dataBR(iso).slice(0, 5), x && (x.conferir || passaram.length) ? h('span', { 'class': 'cal-alerta', 'aria-hidden': 'true', texto: '!' }) : null]),
         x ? h('span', { 'class': 'cal-qtd num' }, [String(x.pedidos), h('span', { 'class': 'cal-unidade', texto: x.pedidos === 1 ? ' pedido' : ' pedidos' }), h('small', { texto: pesoNoCard(x.peso) })]) : null,
-        x ? resumoDoDia(x) : null
+        x ? resumoDoDia(x, d.limites) : null
       ]));
     }
     return h('section', { 'class': 'caixa calendario-viagens' }, [
@@ -169,9 +186,10 @@
         return h('div', { 'class': p[0] === 'A gerar' && p[1] ? 'falta' : '' }, [h('dt', { texto: p[0] }), h('dd', { 'class': 'num', texto: String(p[1]) })]);
       })),
       aGerarAdiante(d, o),
+      avisoDoLimite(d, o),
       grade,
       h('div', { 'class': 'cal-rodape' }, [
-        h('span', {}, ['Mais escuro = mais pedidos · ', h('span', { 'class': 'cal-unidade', texto: 'em cada destino: pedidos · peso · ' }), '! = peso para conferir']),
+        h('span', {}, ['Mais escuro = mais pedidos · ', h('span', { 'class': 'cal-unidade', texto: 'em cada destino: pedidos · peso · ' }), '! = peso para conferir ou acima do limite']),
         h('span', { 'class': 'cal-legenda', 'aria-hidden': 'true' }, ['menos '].concat([0, 1, 2, 3, 4].map(function (k) { return h('i', { 'class': 'n' + k }); }), [' mais']))
       ])
     ]);
