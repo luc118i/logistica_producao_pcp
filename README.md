@@ -179,3 +179,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p100: no celular, as ações do manifesto ficam em duas colunas e o topo rola com a página. `setup`, `conferirPlanilha`, `importarMotoristas` e `atualizarBaseDeErros` só rodam pela conta que executa o script (antes qualquer conta do domínio podia chamá-las pela tela).
 - p101: em **Pedido removido do manifesto antigo**, se o manifesto novo não gravar, o antigo volta como estava (a tentativa fica como "Falhou" na base). Se o Google encerrar a execução no meio, isso não roda: use "Tentar de novo".
 - p102: sob a trava, a APP_LANCAMENTOS é lida inteira uma vez por gravação (antes até 3 numa edição); depois de acrescentar, só a linha nova é relida.
+- p103: no celular, as etapas feitas ficam alinhadas com as outras; o título da tela não ganha moldura de foco; o resumo do dia não começa linha com "·"; o valor não se separa do "R$" na lista de pedidos.

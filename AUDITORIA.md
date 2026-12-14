@@ -76,6 +76,10 @@ Depois de cada versão acrescentada, só a linha nova é relida. As outras opera
 
 **Espelho e base de erros continuam dentro da trava.** O espelho procura a primeira linha livre e depois escreve: sem exclusividade, duas gravações poderiam escolher a mesma linha. O projeto só tem a trava do script, então soltar e pegar de novo não reduziria a espera total e abriria o risco de a cópia se perder. Eles ficam um pouco mais rápidos porque já não releem a base.
 
+## Onda 3 (p103)
+
+Vistas em 375 px: fila, etapas 2 a 4, lista de manifestos, Programação e Relatório (aba de exclusões, sem dados). Nenhuma teve rolagem lateral. Corrigidos quatro detalhes: etapas feitas desalinhadas, moldura no título, linha do resumo começando com "·" e "R$" separado do valor. Não foram vistos: edição aberta, formulário da frota, excluir e converter, e a aba de pedidos repetidos.
+
 ## Arquivos alterados na auditoria (p100)
 
 `LancarFrete.html`, `Api.js`, `Setup.js`, `Ocorrencias.js`, `Config.js`, `README.md`, `tests/ambiente.js`, `tests/rodar.js`. 152 testes passaram. O celular foi conferido na lista de manifestos.

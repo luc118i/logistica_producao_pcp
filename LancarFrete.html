@@ -432,6 +432,9 @@
   .passos li button { display: block; width: 100%; min-height: 28px; border: 0; background: none; padding: 2px 0; text-align: left; font: inherit; color: var(--primaria); font-weight: 600; cursor: pointer; border-radius: var(--r-sm); }
   .passos li button:hover { text-decoration: underline; background: var(--primaria-suave); }
   .passos li span { display: block; padding: 2px 0; }
+  .passos li button { display: flex; align-items: flex-start; }
+  /* o foco vai ao título a cada tela nova, para o leitor de tela; a moldura parecia um campo selecionado */
+  .lf h1[tabindex="-1"]:focus, .lf h2[tabindex="-1"]:focus { outline: none; }
 
   /* início em tela larga: a fila e a escolha à esquerda; roteirizados e fictícios na lateral */
   .colunas .lado > div:empty { display: none; }
@@ -2183,7 +2186,7 @@ var SESSAO = <?!= sessao ?>;
     tabela.setAttribute('aria-label', 'Resumo do dia: total, gerado, pendente e programado por rota');
     return h('section', { 'class': 'caixa painel-dia', 'aria-label': 'Resumo do dia' }, [
       h('h2', { texto: 'Resumo do dia' }),
-      p ? h('p', { 'class': 'gerar' }, [h('strong', { 'class': 'num', texto: String(p.pendente.pedidos) }), h('span', { texto: p.pendente.pedidos === 1 ? 'pedido a gerar' : 'pedidos a gerar' }), h('span', { 'class': 'meta num', texto: '· em ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' · de ' + p.total.pedidos + ' pedidos do dia' })]) : null,
+      p ? h('p', { 'class': 'gerar' }, [h('strong', { 'class': 'num', texto: String(p.pendente.pedidos) }), h('span', { texto: p.pendente.pedidos === 1 ? 'pedido a gerar' : 'pedidos a gerar' }), h('span', { 'class': 'meta num', texto: 'em ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' · de ' + p.total.pedidos + ' pedidos do dia' })]) : null,
       nota,
       p && p.semConfirmacao ? h('p', { 'class': 'meta num', texto: 'Lista do bot nesta data: ' + volume(p.lista) + '. Fora das contas, abertos ou parciais ainda sem confirmação: ' + volume(p.fora) + '. As pendências e o m³ da contagem não vêm nessa lista.' }) : null,
       p && p.semConfirmacao && p.pedidosFora ? pedidosDeFora(p.pedidosFora) : null,
@@ -4184,7 +4187,7 @@ var SESSAO = <?!= sessao ?>;
     var pesoTon = c.avaliados.filter(function (a) { return a.item.tipo === 'TONELADA'; }).reduce(function (s, a) { return s + a.item.peso; }, 0);
     bloco('Carga', [dl([['Pedidos', String(c.avaliados.length)], ['Peso total', kg(c.peso)], ['Peso cobrado por tonelada', kg(pesoTon)]])]);
     bloco('Pedidos', [h('ul', { 'class': 'lista' }, c.avaliados.map(function (a) {
-      return h('li', { texto: milhar(a.item.pedido) + ' · ' + kg(a.item.peso) + ' · ' + NOMES[a.item.tipo] + ' · ' + (a.valor === null ? '—' : R.moeda(a.valor)) });
+      return h('li', { texto: milhar(a.item.pedido) + ' · ' + kg(a.item.peso) + ' · ' + NOMES[a.item.tipo] + ' · ' + (a.valor === null ? '—' : R.moeda(a.valor).replace(' ', '\u00a0')) });
     }))]);
     var just = [];
     c.avaliados.forEach(function (a) {
