@@ -214,7 +214,7 @@ function viagensLimites_() {
 /** Grava, troca ou (com limite 0) tira o limite de um destino. @param envio {local, limite em kg} */
 function lancViagensLimite(envio) {
   return api_('lancViagensLimite', function () {
-    var usuario = viagensExigirEditor_(), e = envio || {}, local = viagensLocal_(String(e.local || '').slice(0, 60));
+    var usuario = lancExigirUsuario_(), e = envio || {}, local = viagensLocal_(String(e.local || '').slice(0, 60));
     var limite = typeof e.limite === 'number' && isFinite(e.limite) ? arredondar2(e.limite) : -1;
     if (!local) return { ok: false, problemas: ['Informe o destino.'] };
     if (limite < 0 || limite > CONFIG.VIAGENS.LIMITE_MAXIMO) return { ok: false, problemas: ['Informe o limite em quilos, até ' + CONFIG.VIAGENS.LIMITE_MAXIMO + ' kg.'] };
@@ -265,20 +265,6 @@ function lancViagensConsultar(numero) {
     var achadas = lido.linhas.filter(function (l) { return l.pedido.replace(/[.\s]/g, '') === n; })
       .sort(function (a, b) { return a.data === b.data ? b.linha - a.linha : a.data < b.data ? 1 : -1; });
     return { ok: true, pedido: n, linhas: viagensMostrar_(achadas) };
-  });
-}
-
-/** As linhas com data dentro do período (até 31 dias). @param envio {de, ate} */
-function lancViagensProximas(envio) {
-  return api_('lancViagensProximas', function () {
-    var e = envio || {}, de = viagensDataValida_(e.de), ate = viagensDataValida_(e.ate);
-    if (!de || !ate || ate < de) return { ok: false, problemas: ['Confira o período: a data final não pode ser antes da inicial.'] };
-    if ((Date.parse(ate) - Date.parse(de)) / 86400000 > 30) return { ok: false, problemas: ['Escolha um período de até 31 dias.'] };
-    var lido = viagensParaConsulta_();
-    if (lido.problema) return { ok: false, problemas: [lido.problema] };
-    var doPeriodo = lido.linhas.filter(function (l) { return l.data >= de && l.data <= ate; })
-      .sort(function (a, b) { return a.data === b.data ? a.linha - b.linha : a.data < b.data ? -1 : 1; });
-    return { ok: true, de: de, ate: ate, linhas: viagensMostrar_(doPeriodo) };
   });
 }
 
@@ -536,7 +522,10 @@ function viagensLinhaLivre_(a, linhas) {
  */
 function lancViagensAdicionar(envio) {
   return api_('lancViagensAdicionar', function () {
-    var usuario = viagensExigirEditor_(), R = regrasLancamento_(), e = envio || {}, data = viagensDataValida_(e.data), problemas = [];
+    var e = envio || {};
+    // o pedido simples (dia, peso, local e número) é de qualquer conta; a viagem completa continua só da Logística
+    var completa = !!(e.placa || e.obs || e.frete || e.retorno);
+    var usuario = completa ? viagensExigirEditor_() : lancExigirUsuario_(), R = regrasLancamento_(), data = viagensDataValida_(e.data), problemas = [];
     var pedido = String(e.pedido || '').replace(/[.\s]/g, ''), local = viagensLocal_(String(e.local || '').slice(0, 60));
     var peso = typeof e.peso === 'number' && isFinite(e.peso) ? arredondar2(e.peso) : 0;
     var obs = String(e.obs || '').trim().slice(0, 120), placa = String(e.placa || '').trim(), frete = String(e.frete || '').trim().slice(0, 200);

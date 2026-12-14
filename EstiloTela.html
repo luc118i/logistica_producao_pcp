@@ -241,6 +241,16 @@
   .cartao-quadro .passos { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin-top: var(--e-2); }
   .cartao-quadro .passos :last-child { margin-left: auto; }
   .visao-do-dia .btn[aria-pressed="true"] { background: var(--primaria); color: var(--primaria-texto); }
+  .local-do-quadro { margin-bottom: var(--e-4); }
+  .topo-do-local { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); margin-bottom: var(--e-2); }
+  .topo-do-local h3 { margin: 0; }
+  .local-do-quadro.passou .topo-do-local { color: var(--erro); }
+  @media (max-width: 599px) { .coluna-quadro.vazia { display: none; } }
+  .lista-de-limites { list-style: none; margin: 0 0 var(--e-4); padding: 0; }
+  .lista-de-limites li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); padding: var(--e-2) 0; border-bottom: 1px solid var(--borda); }
+  .lista-de-limites li strong { flex: 1; min-width: 9em; }
+  .campo-do-limite { display: inline-flex; align-items: center; gap: 6px; }
+  .lf .campo-do-limite input { width: 9em; }
   .cal-rodape { display: flex; justify-content: space-between; align-items: center; gap: var(--e-2) var(--e-3); flex-wrap: wrap; margin-top: var(--e-3); font-size: var(--fs-xs); color: var(--texto-3); }
   .cal-legenda { display: inline-flex; align-items: center; gap: 3px; }
   .cal-legenda i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--borda); background: var(--superficie); display: inline-block; }

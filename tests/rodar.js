@@ -1551,7 +1551,7 @@ teste('viagens: editar grava só o que mudou, e só a conta da Logística grava'
   const amb = criarAmbiente({ abas: [aba], usuario: 'comercial@soreparos.com.br' });
   const tentar = (f) => { try { return j(f()); } catch (e) { return { ok: false, problemas: [e.message] }; } };
   assert.match(JSON.stringify(tentar(() => amb.ctx.lancViagensFormulario(17))), /só consulta/);
-  assert.match(JSON.stringify(tentar(() => amb.ctx.lancViagensAdicionar({ data: '2026-11-10', pedido: '6000003', peso: 1, local: 'X' }))), /só consulta/);
+  assert.match(JSON.stringify(tentar(() => amb.ctx.lancViagensAdicionar({ data: '2026-11-10', pedido: '6000003', peso: 1, local: 'X', placa: 'TOC-01(F)' }))), /só consulta/);
   amb.entrar('transportesr@soreparos.com.br');
   const antes = j(amb.ctx.lancViagensFormulario(17)).registro;
   assert.deepStrictEqual([antes.pedido, antes.peso, antes.obs, antes.data], ['6000001', 500, 'TUBO', '2026-11-09']);
@@ -1564,17 +1564,13 @@ teste('viagens: editar grava só o que mudou, e só a conta da Logística grava'
   assert.match(j(amb.ctx.lancViagensEditar({ linha: 17, antes, novo: Object.assign({}, antes, { peso: 800 }) })).problemas[0], /A planilha mudou/);
 });
 
-teste('viagens: consulta por pedido traz todas as linhas, e o período não escreve na aba', () => {
+teste('viagens: consulta por pedido traz todas as linhas, e não escreve na aba', () => {
   const amb = criarAmbiente({ abas: [abaDeViagens([[new Date(2026, 10, 9), 6000001, 500, 'JHV-9H16', 'POSSE-GO', 'TUBO'], [new Date(2026, 10, 12), 6000001, 500, '', 'POSSE-GO'], [new Date(2026, 10, 10), 6000002, 1200, 'JHV-9H16', 'UNAI-MG']])] });
   const aba = amb.pcp.getSheetByName('Cronograma de viagens 2'), antes = JSON.stringify(aba.celulas);
   const r = j(amb.ctx.lancViagensConsultar('6.000.001'));
   assert.deepStrictEqual(r.linhas.map((l) => [l.data, l.placa, l.peso, l.obs]), [['2026-11-12', '', 500, ''], ['2026-11-09', 'JHV-9H16', 500, 'TUBO']]);
   assert.strictEqual(j(amb.ctx.lancViagensConsultar('6999999')).linhas.length, 0);
   assert.strictEqual(j(amb.ctx.lancViagensConsultar('abc')).ok, false);
-  const p = j(amb.ctx.lancViagensProximas({ de: '2026-11-09', ate: '2026-11-10' }));
-  assert.deepStrictEqual(p.linhas.map((l) => l.pedido), ['6000001', '6000002']);
-  assert.strictEqual(j(amb.ctx.lancViagensProximas({ de: '2026-11-10', ate: '2026-11-09' })).ok, false);
-  assert.strictEqual(j(amb.ctx.lancViagensProximas({ de: '2026-10-01', ate: '2026-11-09' })).ok, false);
   assert.strictEqual(JSON.stringify(aba.celulas), antes);
 });
 
@@ -1614,8 +1610,11 @@ teste('viagens: pedido sem número entra só com dia, peso e local, e o limite d
   assert.match(b.confirmar, /acima do limite de 1000 kg/);
   assert.strictEqual(j(amb.ctx.lancViagensAdicionar(Object.assign({ confirmado: true }, novo))).linha, a.linha + 1);
   assert.deepStrictEqual(j(amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 0 })).limites, {});
+  // conta comum: adiciona pedido simples e cadastra limite, mas não grava veículo na viagem
   amb.entrar('pcp@soreparos.com.br');
-  assert.match(JSON.stringify((() => { try { return amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 5 }); } catch (e) { return e.message; } })()), /só consulta/);
+  assert.strictEqual(j(amb.ctx.lancViagensLimite({ local: 'POSSE-GO', limite: 5000 })).ok, true);
+  assert.strictEqual(j(amb.ctx.lancViagensAdicionar({ data: '2026-11-13', pedido: '', peso: 10, local: 'UNAI-MG' })).ok, true);
+  assert.match(JSON.stringify((() => { try { return amb.ctx.lancViagensAdicionar({ data: '2026-11-13', peso: 10, local: 'UNAI-MG', placa: 'TOC-01(F)' }); } catch (e) { return e.message; } })()), /só consulta/);
 });
 
 teste('quadro: qualquer conta move o cartão, o veículo tira do quadro e a planilha mudada não move nada', () => {

@@ -176,9 +176,7 @@ async function main() {
       await rodar(`T.botao('Lista', document.querySelector('#mes .visao-do-dia'))`);
       await esperar(`document.querySelectorAll('#mes .carro-do-dia').length > 0 && document.querySelectorAll('#mes .a-gerar-no-dia').length > 0`, 'o dia aberto');
       await rodar(`T.botao('‹ Calendário', document.getElementById('mes'))`);
-      await rodar(`T.botao('Mensagem de um período', document.getElementById('consulta'))`);
-      await esperar(`!!document.querySelector('#proximas textarea')`, 'a programação');
-      assert.ok(await rodar(`document.querySelector('#proximas textarea').value.startsWith('*PROGRAMAÇÃO DE VIAGENS*')`));
+      await esperar(`!!document.querySelector('#mes .cal')`, 'voltar ao calendário');
     });
 
     await passo('o chip do topo abre os pedidos a gerar por rota', async () => {

@@ -75,7 +75,20 @@
     if (quadro.gravando) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Gravando…' }));
     if (!d.cartoes.length) { saida.appendChild(h('p', { 'class': 'caixa meta', texto: 'Nenhum pedido neste dia.' })); return; }
     barraDoQuadro(saida, d);
-    saida.appendChild(h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(d, e[0], e[1]); })));
+    var pesoDe = function (lista) { return lista.reduce(function (s, c) { return R.arred(s + c.peso); }, 0); };
+    var porLocal = {};
+    d.cartoes.forEach(function (c) { (porLocal[c.local] = porLocal[c.local] || []).push(c); });
+    var limites = (consulta.dados && consulta.dados.limites) || {};
+    Object.keys(porLocal).sort(function (a, b) { return pesoDe(porLocal[b]) - pesoDe(porLocal[a]) || (a < b ? -1 : 1); }).forEach(function (local) {
+      var lista = porLocal[local], peso = pesoDe(lista), passou = limites[local] && peso > limites[local];
+      var mais = botao('+ Pedido', function () { abrirPedidoNovo(d.data, local); });
+      mais.setAttribute('aria-label', 'Adicionar pedido para ' + (local || 'sem destino')); mais.setAttribute('data-foco', 'maisNoLocal:' + local);
+      saida.appendChild(h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
+        h('div', { 'class': 'topo-do-local' }, [h('h3', { texto: local || 'Sem destino' }),
+          h('span', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), mais]),
+        h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(lista, local, e[0], e[1]); }))
+      ]));
+    });
   }
 
   /** O que fazer com os marcados: mover, mandar para a separação ou registrar o veículo. */
@@ -97,17 +110,17 @@
     saida.appendChild(h('div', { 'class': 'caixa quadro-barra' }, itens));
   }
 
-  function colunaDoQuadro(d, etapa, titulo) {
-    var cartoes = d.cartoes.filter(function (c) { return c.etapa === etapa; })
-      .sort(function (a, b) { return a.local === b.local ? b.peso - a.peso : a.local < b.local ? -1 : 1; });
+  function colunaDoQuadro(doLocal, local, etapa, titulo) {
+    var cartoes = doLocal.filter(function (c) { return c.etapa === etapa; })
+      .sort(function (a, b) { return b.peso - a.peso; });
     var peso = cartoes.reduce(function (t, c) { return R.arred(t + c.peso); }, 0);
     var todos = null;
     if (cartoes.length) {
-      todos = h('input', { type: 'checkbox', 'aria-label': 'Marcar todos de ' + titulo, 'data-foco': 'quadroTodos:' + etapa });
+      todos = h('input', { type: 'checkbox', 'aria-label': 'Marcar todos de ' + titulo + ' em ' + (local || 'sem destino'), 'data-foco': 'quadroTodos:' + local + ':' + etapa });
       todos.checked = cartoes.every(function (c) { return quadro.marcados[c.linha]; });
       todos.addEventListener('change', function () { cartoes.forEach(function (c) { if (todos.checked) quadro.marcados[c.linha] = true; else delete quadro.marcados[c.linha]; }); redesenharQuadro(); });
     }
-    var coluna = h('section', { 'class': 'coluna-quadro ' + etapa, 'data-etapa': etapa }, [
+    var coluna = h('section', { 'class': 'coluna-quadro ' + etapa + (cartoes.length ? '' : ' vazia'), 'data-etapa': etapa }, [
       h('h3', {}, [todos, h('span', { texto: titulo })]),
       h('p', { 'class': 'meta num', texto: quantidade(cartoes.length, 'pedido', 'pedidos') + ' · ' + ton(peso) })
     ].concat(cartoes.map(cartaoDoQuadro)));
@@ -139,7 +152,6 @@
     var bot = c.situacao && !c.placa ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
     var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa ? null : 'true', 'data-linha': String(c.linha) }, [
       h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero }), h('span', { 'class': 'num', texto: c.peso > 0 ? kg(c.peso) : 'sem peso' })]),
-      h('p', { 'class': 'meta', texto: c.local || 'Sem destino' }),
       c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
       c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
