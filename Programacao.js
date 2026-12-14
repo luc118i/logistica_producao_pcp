@@ -319,7 +319,7 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
   progFrotaAtiva_(linhas).forEach(function (l) { anotar(l.data, l.manifesto, progPedidosDaFrota_(l)); });
   var emOutraData = [];
   var vazio = function () { return { pedidos: 0, entregas: 0, peso: 0, d: 0, d1: 0, d3: 0 }; }, total = vazio(), gerado = vazio(), pendente = vazio();
-  var semConfirmacao = 0, pesoFora = 0, entregasSoFora = {}, pedidosFora = [];
+  var semConfirmacao = 0, pesoAberto = 0, entregasComAberto = {}, entregasConfirmadas = {}, pedidosAbertos = [];
   // entrega = pedidos do mesmo grupo (cliente e endereço), como na Janela do bot; fica pendente enquanto faltar um pedido dela
   var entregas = {};
   Object.keys(info.por).forEach(function (n) {
@@ -327,25 +327,23 @@ function progPainel_(data, info, grupos, linhas, pendentes) {
     if (progIsoDaData_(x.data) !== data) return;
     var chave = x.grupo ? 'g' + x.grupo : 'p' + n;
     if (!gerados[n] && deOutraData[n]) emOutraData.push(deOutraData[n]);   // avisa mesmo sem confirmação
-    if (x.aberto && !gerados[n]) {   // não é pedido válido
-      semConfirmacao++; pesoFora += x.peso || 0; entregasSoFora[chave] = true;
-      pedidosFora.push({ pedido: Number(n), status: x.situacao || '', peso: x.peso || 0, rota: x.rota || '' });
-      return;
-    }
+    // aberto ou parcial conta, como na contagem do bot; fica anotado à parte o que ainda não foi confirmado
+    if (x.aberto && !gerados[n]) {
+      semConfirmacao++; pesoAberto += x.peso || 0; entregasComAberto[chave] = true;
+      pedidosAbertos.push({ pedido: Number(n), status: x.situacao || '', peso: x.peso || 0, rota: x.rota || '' });
+    } else entregasConfirmadas[chave] = true;
     var prazo = x.prazo === 'D1' ? 'd1' : x.prazo === 'D' ? 'd' : 'd3';
     if (pendentes && !gerados[n]) pendentes.push({ pedido: Number(n), grupo: chave, prazo: prazo, peso: x.peso || 0 });   // para a capacidade do dia
     [total, gerados[n] ? gerado : pendente].forEach(function (a) { a.pedidos++; a.peso += x.peso || 0; a[prazo]++; });
     entregas[chave] = entregas[chave] || !gerados[n];
   });
   Object.keys(entregas).forEach(function (k) { total.entregas++; (entregas[k] ? pendente : gerado).entregas++; });
-  // o que ficou fora e o total da lista do bot na data, para comparar com a contagem dele. Entrega que tem também
-  // pedido válido já está no total: fora contam só as formadas apenas por pedidos sem confirmação
-  var fora = { pedidos: semConfirmacao, entregas: Object.keys(entregasSoFora).filter(function (k) { return !(k in entregas); }).length, peso: arredondar2(pesoFora) };
-  var lista = { pedidos: total.pedidos + fora.pedidos, entregas: total.entregas + fora.entregas, peso: arredondar2(total.peso + pesoFora) };
+  // entrega sem confirmação = a formada apenas por pedidos abertos ou parciais
+  var abertos = { pedidos: semConfirmacao, entregas: Object.keys(entregasComAberto).filter(function (k) { return !entregasConfirmadas[k]; }).length, peso: arredondar2(pesoAberto) };
   [total, gerado, pendente].forEach(function (a) { a.peso = arredondar2(a.peso); });
   // o que a lista do bot tem, para explicar um dia zerado: quantos pedidos e de que datas a que datas
   var datas = Object.keys(info.por).map(function (n) { return progIsoDaData_(info.por[n].data); }).filter(Boolean).sort();
-  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosFora: pedidosFora.sort(function (a, b) { return a.pedido - b.pedido; }), fora: fora, lista: lista, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
+  return { total: total, gerado: gerado, pendente: pendente, semConfirmacao: semConfirmacao, pedidosAbertos: pedidosAbertos.sort(function (a, b) { return a.pedido - b.pedido; }), abertos: abertos, emOutraData: emOutraData, bot: { pedidos: Object.keys(info.por).length, de: datas[0] || '', ate: datas[datas.length - 1] || '' } };
 }
 
 function lancProgramacao(data) {

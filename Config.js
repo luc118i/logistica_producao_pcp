@@ -3,7 +3,7 @@
  * Cada pedido lançado vira uma linha na aba ENTREGA & TONELADA 2; o que não cabe nela fica nas abas APP_*.
  */
 var CONFIG = {
-  VERSAO: '2026-12-14 p104 (teste)',
+  VERSAO: '2026-12-14 p105 (teste)',
   NOME_APP: '[SR] Produção P.C.P',
 
   /**
@@ -43,7 +43,7 @@ var CONFIG = {
   /** Etapa da separação de cada pedido, lida pelo bot no Santri (o bot regrava a aba inteira; o app só lê). */
   ABA_STATUS_BOT: 'STATUS',
   /** Os valores da coluna "Status" dessa aba, na ordem do trabalho. Valor desconhecido conta como "Outro". */
-  STATUS_SEM_CONFIRMACAO: ['Aberto', 'Parcial'],   // ainda não confirmado: não é pedido válido
+  STATUS_SEM_CONFIRMACAO: ['Aberto', 'Parcial'],   // ainda não confirmado: conta no Resumo do dia e é mostrado à parte; fica fora dos quadros da separação
   STATUS_SEPARACAO: ['Aberto', 'Parcial', 'Aguardando separação', 'Em separação', 'Aguardando conferência', 'Em conferência', 'Pronto para gerar', 'Já gerado', 'Outro', 'Sem leitura'],
   /**
    * Abas da equipe que recebem uma cópia de cada viagem (Espelho.js). Colunas achadas pelo texto do cabeçalho, a

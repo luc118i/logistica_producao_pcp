@@ -1504,18 +1504,18 @@ teste('separação no armazém: avisa o pedido que a STATUS mostra com outra dat
   assert.deepStrictEqual([r.total, r.outraData, r.fora], [2, [6000002], []]);
 });
 
-teste('aberto e parcial não são pedidos válidos: saem do Resumo do dia, salvo se já estão num manifesto', () => {
+teste('aberto e parcial contam no Resumo do dia, como no bot, e são mostrados à parte enquanto não estão num manifesto', () => {
   const amb = comAbas({ pedidosBot: [[6000001, 'D', 'g1', 100, '', hoje], [6000002, 'D', 'g2', 200, '', hoje], [6000003, 'D', 'g3', 300, '', hoje]] });
   abaStatus(amb, [[6000001, hoje, 'Aberto', 1, '', '', '', '', '', '', '', ''], [6000002, hoje, 'Parcial', 1, '', '', '', '', '', '', '', ''], [6000003, hoje, 'Em separação', '', '', 1, '', '', '', '', '', '']]);
   const p = j(amb.ctx.lancDemanda(hoje)).painel;
-  assert.deepStrictEqual([p.total.pedidos, p.total.entregas, p.total.peso, p.pendente.pedidos, p.semConfirmacao], [1, 1, 300, 1, 2]);
-  assert.deepStrictEqual([p.fora, p.lista], [{ pedidos: 2, entregas: 2, peso: 300 }, { pedidos: 3, entregas: 3, peso: 600 }]);
-  assert.deepStrictEqual(p.pedidosFora.map((x) => [x.pedido, x.status, x.peso]), [[6000001, 'Aberto', 100], [6000002, 'Parcial', 200]]);
+  assert.deepStrictEqual([p.total.pedidos, p.total.entregas, p.total.peso, p.pendente.pedidos, p.semConfirmacao], [3, 3, 600, 3, 2]);
+  assert.deepStrictEqual(p.abertos, { pedidos: 2, entregas: 2, peso: 300 });
+  assert.deepStrictEqual(p.pedidosAbertos.map((x) => [x.pedido, x.status, x.peso]), [[6000001, 'Aberto', 100], [6000002, 'Parcial', 200]]);
   const junto = comAbas({ pedidosBot: [[6000001, 'D', 'g1', 100, '', hoje], [6000002, 'D', 'g1', 200, '', hoje]] });   // mesma entrega
   abaStatus(junto, [[6000001, hoje, 'Aberto', 1, '', '', '', '', '', '', '', '']]);
   j(junto.ctx.lancProgramacaoFrota(dadosFrota({ data: '2026-01-05', itens: [{ pedido: 6000001, peso: 100 }] })));
   const q = j(junto.ctx.lancProgramacao(hoje)).painel;
-  assert.deepStrictEqual([q.fora.entregas, q.lista.entregas, q.emOutraData.map((x) => x.pedido)], [0, 1, [6000001]]);   // avisa mesmo sem confirmação
+  assert.deepStrictEqual([q.abertos.entregas, q.total.entregas, q.emOutraData.map((x) => x.pedido)], [0, 1, [6000001]]);   // avisa mesmo sem confirmação
 });
 
 teste('separação no armazém: colunas pelo nome; sem a aba ou sem a planilha não é erro', () => {
