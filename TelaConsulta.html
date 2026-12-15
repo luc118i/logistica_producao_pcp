@@ -174,7 +174,7 @@
     var pedidos = function (linhas, aberto, titulo, chave) {
       return recolhivel({ classe: 'pedidos-do-dia', aberto: aberto, chave: chave, titulo: titulo }, [h('ul', { 'class': 'pedidos-carro' }, linhas.map(function (l) {
         var notas = [l.local, l.obs, l.repetido ? 'repetido em outra linha' : '', l.pesoErrado ? 'conferir peso: ' + l.pesoErrado : ''].filter(Boolean).join(' · ');
-        return h('li', {}, [h('span', {}, [h('span', { 'class': 'num', texto: rotuloDoPedido(l) }), h('small', { 'class': 'meta', texto: ' ' + notas })]),
+        return h('li', {}, [h('span', {}, [h('span', { 'class': 'num', texto: rotuloDoPedido(l) }), l.pedido ? botaoCopiarPedido(l.pedido) : null, h('small', { 'class': 'meta', texto: ' ' + notas })]),
           h('span', { 'class': 'num', texto: l.peso > 0 ? kg(l.peso) : 'sem peso' }), SESSAO.viagensEditor ? botaoDeEditar(l) : null]);
       }))]);
     };

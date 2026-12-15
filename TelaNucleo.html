@@ -514,6 +514,34 @@
   }
 
   /** Minúsculas e sem acento, para "jose" achar "JOSÉ". */
+  /** O número do pedido só com dígitos, como se digita no sistema. */
+  function numeroLimpo(n) { return String(n == null ? '' : n).replace(/\D/g, ''); }
+  /** Copia o número do pedido, sem pontos. Onde o navegador não deixa (a tela roda dentro do Google), seleciona num campo à parte. */
+  function copiarNumeroDoPedido(n, b) {
+    var texto = numeroLimpo(n);
+    var pronto = function () {
+      var antes = b.getAttribute('aria-label'); b.classList.add('copiado'); b.setAttribute('aria-label', 'Número ' + texto + ' copiado');
+      var a = $('anuncio'); if (a) a.textContent = 'Pedido ' + texto + ' copiado.';
+      setTimeout(function () { b.classList.remove('copiado'); b.setAttribute('aria-label', antes); }, 1500);
+    };
+    var naMao = function () {
+      var campo = h('input', { value: texto, 'aria-hidden': 'true', tabindex: '-1', style: 'position:fixed;opacity:0;left:0;top:0' });
+      document.body.appendChild(campo); campo.select();
+      var foi = false;
+      try { foi = document.execCommand('copy'); } catch (e) { foi = false; }
+      document.body.removeChild(campo);
+      if (foi) pronto(); else { var a = $('anuncio'); if (a) a.textContent = 'Não deu para copiar sozinho. O número é ' + texto + '.'; }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(pronto, naMao); else naMao();
+  }
+  /** Botão pequeno de copiar, ao lado de um número de pedido. */
+  function botaoCopiarPedido(n) {
+    var b = h('button', { type: 'button', 'class': 'copiar-numero', title: 'Copiar o número (sem pontos)' });
+    b.setAttribute('aria-label', 'Copiar o número do pedido ' + numeroLimpo(n) + ' sem pontos');
+    b.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    b.addEventListener('click', function (ev) { ev.stopPropagation(); copiarNumeroDoPedido(n, b); });
+    return b;
+  }
   function semAcento(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   function soLetrasENumeros(t) { return t.replace(/[^a-z0-9]/g, ''); }
   /** Cada palavra digitada precisa estar no nome, na placa ou no tipo de veículo. Na placa, o traço é opcional. */

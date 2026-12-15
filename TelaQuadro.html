@@ -1,6 +1,6 @@
 <script>
   // ── O dia em quadro: os pedidos por etapa, até o registro do veículo (dentro do dia aberto no calendário) ──
-  var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0 };
+  var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0, busca: '' };
   var ETAPAS_DO_QUADRO = [
     ['falta', 'Falta jogar na separação'], ['separacao', 'Em separação'], ['conferencia', 'Aguardando conferência'],
     ['pronto', 'Pronto para gerar'], ['gerado', 'Gerado']
@@ -67,26 +67,51 @@
     var data = consulta.dia, d = quadro.dados && quadro.dados.data === data ? quadro.dados : null;
     var atualizar = botao(quadro.lendo ? 'Atualizando…' : 'Atualizar', function () { carregarQuadro(); carregarMes(consulta.mes); }, 'leve pequeno');
     atualizar.setAttribute('data-foco', 'quadroAtualizar');
-    saida.appendChild(h('div', { 'class': 'quadro-topo' }, [atualizar]));
+    var lista = h('div', { id: 'quadroLista' });
+    var busca = null;
+    if (d && d.cartoes.length) {
+      busca = h('input', { type: 'search', autocomplete: 'off', placeholder: 'Buscar pedido, local ou veículo', 'aria-label': 'Buscar pedido, local ou veículo', 'data-foco': 'quadroBusca', 'class': 'busca-do-quadro' });
+      busca.value = quadro.busca;
+      busca.addEventListener('input', function () { quadro.busca = busca.value; preencherQuadro(lista, d); });
+    }
+    saida.appendChild(h('div', { 'class': 'quadro-topo' }, [busca, atualizar]));
     if (quadro.aviso) saida.appendChild(h('p', { 'class': 'nota ' + quadro.aviso.tom, role: quadro.aviso.tom === 'ok' ? 'status' : 'alert', texto: quadro.aviso.texto }));
     if (quadro.erro) saida.appendChild(h('p', { 'class': 'nota erro', role: 'alert', texto: 'Não consegui ler o quadro. ' + quadro.erro }));
     if (!d) { if (quadro.lendo) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Lendo o cronograma…' })); return; }
     if (d.avisoDoBot) saida.appendChild(h('p', { 'class': 'nota aviso', texto: d.avisoDoBot }));
     if (quadro.gravando) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Gravando…' }));
     if (!d.cartoes.length) { saida.appendChild(h('p', { 'class': 'caixa meta', texto: 'Nenhum pedido neste dia.' })); return; }
+    saida.appendChild(lista);
+    preencherQuadro(lista, d);
+  }
+
+  /** Os cartões que combinam com a busca: cada palavra precisa estar no número, no local, no veículo ou na situação. */
+  function cartaoCombina(c, palavras) {
+    var bot = c.situacao ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
+    var palheiro = semAcento([numeroLimpo(c.pedido) || 'sem numero', c.local, c.placa, bot].join(' '));
+    return palavras.every(function (p) { return palheiro.indexOf(p) >= 0; });
+  }
+
+  function preencherQuadro(saida, d) {
+    saida.textContent = '';
+    var palavras = semAcento(quadro.busca).split(/\s+/).filter(Boolean).map(function (p) { return /^[\d.]+$/.test(p) ? p.replace(/\./g, '') : p; });
+    var visiveis = palavras.length ? d.cartoes.filter(function (c) { return cartaoCombina(c, palavras); }) : d.cartoes;
+    if (palavras.length) saida.appendChild(h('p', { 'class': 'meta', role: 'status', texto: visiveis.length ? quantidade(visiveis.length, 'pedido encontrado', 'pedidos encontrados') + ' de ' + d.cartoes.length + '.' : 'Nenhum pedido encontrado para "' + quadro.busca.trim() + '".' }));
     barraDoQuadro(saida, d);
     var pesoDe = function (lista) { return lista.reduce(function (s, c) { return R.arred(s + c.peso); }, 0); };
     var porLocal = {};
     d.cartoes.forEach(function (c) { (porLocal[c.local] = porLocal[c.local] || []).push(c); });
+    var achados = {};
+    visiveis.forEach(function (c) { achados[c.local] = (achados[c.local] || []).concat([c]); });
     var limites = (consulta.dados && consulta.dados.limites) || {};
-    Object.keys(porLocal).sort(function (a, b) { return pesoDe(porLocal[b]) - pesoDe(porLocal[a]) || (a < b ? -1 : 1); }).forEach(function (local) {
+    Object.keys(porLocal).sort(function (a, b) { return pesoDe(porLocal[b]) - pesoDe(porLocal[a]) || (a < b ? -1 : 1); }).filter(function (local) { return !!achados[local]; }).forEach(function (local) {
       var lista = porLocal[local], peso = pesoDe(lista), passou = limites[local] && peso > limites[local];
       var mais = botao('+ Pedido', function () { abrirPedidoNovo(d.data, local); });
       mais.setAttribute('aria-label', 'Adicionar pedido para ' + (local || 'sem destino')); mais.setAttribute('data-foco', 'maisNoLocal:' + local);
       saida.appendChild(h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
         h('div', { 'class': 'topo-do-local' }, [h('h3', { texto: local || 'Sem destino' }),
           h('span', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), mais]),
-        h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(lista, local, e[0], e[1]); }))
+        h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(achados[local], local, e[0], e[1]); }))
       ]));
     });
   }
@@ -151,7 +176,7 @@
     };
     var bot = c.situacao && !c.placa ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
     var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa ? null : 'true', 'data-linha': String(c.linha) }, [
-      h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero }), h('span', { 'class': 'num', texto: c.peso > 0 ? kg(c.peso) : 'sem peso' })]),
+      h('div', { 'class': 'linha-do-cartao' }, [h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero })]), c.pedido ? botaoCopiarPedido(c.pedido) : null, h('span', { 'class': 'num peso-do-cartao', texto: c.peso > 0 ? kg(c.peso) : 'sem peso' })]),
       c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
       c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,

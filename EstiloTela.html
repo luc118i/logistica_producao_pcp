@@ -233,7 +233,12 @@
   .cartao-quadro { border: 1px solid var(--borda); border-radius: var(--r-sm); padding: var(--e-2); margin-top: var(--e-2); font-size: var(--fs-sm); }
   .cartao-quadro.marcado { border-color: var(--primaria); box-shadow: 0 0 0 1px var(--primaria); }
   .cartao-quadro label { display: flex; gap: 6px; align-items: center; }
-  .cartao-quadro label span { margin-left: auto; }
+  .linha-do-cartao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .linha-do-cartao .peso-do-cartao { margin-left: auto; }
+  .busca-do-quadro { flex: 1 1 260px; max-width: 420px; }
+  .copiar-numero { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; margin-inline: 4px; border: 1px solid var(--borda); border-radius: 6px; background: var(--superficie); color: var(--texto-2, var(--texto)); cursor: pointer; vertical-align: middle; }
+  .copiar-numero:hover { border-color: var(--texto-3); }
+  .copiar-numero.copiado { background: var(--ok-fundo); color: var(--ok); border-color: var(--ok); }
   .cartao-quadro p { margin: 2px 0 0; }
   .cartao-quadro span { white-space: nowrap; }
   .lf .cartao-quadro .passos .btn { padding: 0 6px; font-size: var(--fs-xs); white-space: nowrap; }
