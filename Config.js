@@ -3,7 +3,7 @@
  * Cada pedido lançado vira uma linha na aba ENTREGA & TONELADA 2; o que não cabe nela fica nas abas APP_*.
  */
 var CONFIG = {
-  VERSAO: '2026-12-16 p124',
+  VERSAO: '2026-12-16 p125',
   NOME_APP: '[SR] Produção P.C.P',
   /** Ícone da aba do navegador: o mesmo do site. Precisa ser um endereço público terminado em .png. */
   ICONE: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-150x150.png',

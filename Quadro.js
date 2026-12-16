@@ -21,6 +21,13 @@ function quadroMovidos_(data) {
   return por;
 }
 
+function quadroTrocarChave_(data, de, para) {
+  var m = quadroMovidos_(data)[de];
+  if (!m) return;
+  var aba = lerAba_(CONFIG.VIAGENS.ABA_ANDAMENTO, CAMPOS_ANDAMENTO);
+  aba.sheet.getRange(m._linha, aba.mapa.chave).setValue(para);
+}
+
 /** A etapa que a situação devolvida pela separação indica. Sem confirmação ou fora da tela: ainda falta jogar. */
 function quadroEtapaDoBot_(situacao) {
   return ['na tela', 'liberado', 'na separação', 'conferir no Santri'].indexOf(situacao) >= 0 ? 'separacao' : 'falta';

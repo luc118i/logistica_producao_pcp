@@ -572,6 +572,7 @@ function lancProgramacaoFrota(envio) {
       // número trocado: o antigo sai das abas
       var avisos = antes && antes.manifesto !== manifesto ? progLimparNumeroAntigo_(antes, usuario) : [];
       avisos = avisos.concat(espelharViagem_(manifesto, usuario));
+      if (!antes && pedidos) avisos = avisos.concat(viagensMarcarGeradas_(e.viagem, placa, pedidos.lista.map(function (p) { return p.pedido; }), usuario));
       registrarLog_(antes ? 'ENTREGA DA FROTA ALTERADA' : 'ENTREGA DA FROTA', usuario, JSON.stringify({ manifesto: manifesto, placa: placa, data: data }));
       return progResposta_(data, avisos);
     });

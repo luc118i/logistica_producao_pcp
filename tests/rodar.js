@@ -1665,6 +1665,29 @@ teste('viagens: pedido sem número entra só com dia, peso e local, e o limite d
   assert.match(JSON.stringify((() => { try { return amb.ctx.lancViagensAdicionar({ data: '2026-11-13', peso: 10, local: 'UNAI-MG', placa: 'TOC-01(F)' }); } catch (e) { return e.message; } })()), /só consulta/);
 });
 
+teste('viagens: qualquer conta corrige o peso, só com a linha como estava', () => {
+  const amb = criarAmbiente({ abas: [cronograma()] });
+  const l = j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes[0];
+  const envio = { data: '2026-11-03', linha: l.linha, pedido: l.pedido, local: l.local, antes: l.peso, peso: 1234.5 };
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(Object.assign({}, envio, { peso: 0 }))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(Object.assign({}, envio, { antes: l.peso + 1 }))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(envio)).ok, true);
+  assert.strictEqual(j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes[0].peso, 1234.5);
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(envio)).repetido, true);
+});
+
+teste('viagens: o manifesto gerado põe a placa só nos pedidos que foram nele', () => {
+  const amb = criarAmbiente({ abas: [cronograma()] });
+  const cartoes = j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes.filter((c) => !c.placa && c.pedido);
+  assert.ok(cartoes.length >= 1, 'precisa de pedido sem placa no dia');
+  const viagem = { data: '2026-11-03', linhas: cartoes.map((c) => ({ linha: c.linha, pedido: c.pedido, local: c.local })) };
+  assert.deepStrictEqual(j(amb.ctx.viagensMarcarGeradas_(viagem, 'XXO-9999', [], 'a@soreparos.com.br')), []);
+  assert.strictEqual(j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes.find((c) => c.linha === cartoes[0].linha).placa, '');
+  assert.deepStrictEqual(j(amb.ctx.viagensMarcarGeradas_(viagem, 'XXO-9999', [cartoes[0].pedido], 'a@soreparos.com.br')), []);
+  assert.strictEqual(j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes.find((c) => c.linha === cartoes[0].linha).placa, 'XXO-9999');
+  assert.match(j(amb.ctx.viagensMarcarGeradas_(viagem, 'ZZZ-0000', [cartoes[0].pedido], 'a@soreparos.com.br'))[0], /não está na lista/);
+});
+
 teste('quadro: qualquer conta move o cartão, o veículo tira do quadro e a planilha mudada não move nada', () => {
   const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
   const ler = () => j(amb.ctx.lancViagensQuadro('2026-11-03'));

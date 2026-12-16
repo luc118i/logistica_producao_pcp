@@ -114,6 +114,7 @@
       var p = estado.programacao;
       // o calculado não é guardado: assim acompanha uma edição do manifesto e o que o bot mandar depois
       envio.programacao = Object.assign({ rota: p.rota, observacao: p.observacao }, p.manual ? quantidadesDe(p) : {});
+      if (estado.viagem) envio.viagem = estado.viagem;
     }
     var copia = copiar(estado);
     var assumiu = !!ed && ehProvisorio(ed.registro.motorista) && !ehProvisorio(estado.motorista);
@@ -130,6 +131,7 @@
     var envio = { id: novoId(), data: estado.manifesto.data, manifesto: numero, placa: estado.motorista.placa, responsavel: estado.responsavel,
       itens: estado.itens.map(function (i) { return { pedido: i.pedido, peso: i.peso }; }), rota: p.rota, observacao: p.observacao };
     if (p.manual) Object.assign(envio, quantidadesDe(p));
+    if (estado.viagem) envio.viagem = estado.viagem;
     var copia = copiar(estado);
     estado = estadoNovo(); estado.aba = 'programacao';
     prog.form = null;

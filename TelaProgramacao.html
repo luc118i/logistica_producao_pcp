@@ -555,10 +555,10 @@
     caixa.appendChild(linhas);
     mostrar();
   }
-  function escolhaDoCarro(d) {
+  function escolhaDoCarro(d, aoEscolher) {
     var placas = (dados.frota && dados.frota.length ? dados.frota : d.placas) || [];
     var MAX = 8;
-    var escolher = function (p) {
+    var escolher = aoEscolher || function (p) {
       prog.escolhendoCarro = false; prog.buscaCarro = ''; estado.aba = 'novo'; estado.cadastro = null;
       escolherMotorista({ nome: SESSAO.nomeFrota, placa: p, tipoVeiculo: '', frota: true });
     };

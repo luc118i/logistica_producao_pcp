@@ -179,6 +179,25 @@ async function main() {
       await esperar(`!!document.querySelector('#mes .cal')`, 'voltar ao calendário');
     });
 
+    await passo('Viagens: corrigir o peso no quadro e gerar o manifesto com um carro da casa', async () => {
+      await rodar(`[...document.querySelectorAll('#mes .cal-c')].find((b) => b.className.includes('hoje')).click()`);
+      await rodar(`T.botao('Quadro', document.querySelector('#mes .visao-do-dia'))`);
+      const aberto = `[...document.querySelectorAll('#mes .cartao-quadro')].find((c) => c.getAttribute('draggable') === 'true')`;
+      await esperar(`!!${aberto}`, 'um pedido sem veículo');
+      const linha = await rodar(`${aberto}.dataset.linha`), cartao = `document.querySelector('#mes .cartao-quadro[data-linha="${linha}"]')`;
+      await rodar(`${cartao}.querySelector('.peso-do-cartao').click()`);
+      await rodar(`(() => { const f = ${cartao}.querySelector('.editar-peso'); f.querySelector('input').value = '777'; T.botao('Salvar', f); })()`);
+      await esperar(`!!${cartao} && ${cartao}.querySelector('.peso-do-cartao').textContent.startsWith('777 kg')`, 'o peso corrigido');
+      await rodar(`${cartao}.querySelector('input[type=checkbox]').click()`);
+      await rodar(`T.botao('Gerar manifesto', document.getElementById('quadro'))`);
+      await esperar(`!!document.getElementById('buscaCarro') && !!document.querySelector('.gerar-da-viagem')`, 'a escolha do carro');
+      await rodar(`(() => { const c = document.getElementById('buscaCarro'); c.value = 'JHV9H16'; c.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.gerar-da-viagem [data-foco^="carro:"]').click(); })()`);
+      await esperar(`T.titulo() === 'Adicione a entrega da frota' && document.querySelectorAll('[data-item]').length === 1`, 'o manifesto com o pedido');
+      await rodar(`T.preencher('Número do manifesto', '175020'); T.preencher('Responsável'); T.preencher('Rota'); T.botao('Salvar entrega da frota')`);
+      await ate(() => rodar(`new Promise((ok) => google.script.run.withSuccessHandler((r) => ok(r.cartoes.some((c) => c.linha === ${linha} && c.etapa === 'gerado' && c.peso === 777))).lancViagensQuadro(new Date().toLocaleDateString('sv')))`), 'a placa chegar à Cronograma');
+    });
+
     await passo('o chip do topo abre os pedidos a gerar por rota', async () => {
       await rodar(`T.botao('Lançar novo', document.querySelector('nav'))`);
       await esperar(`!document.getElementById('rotaPendentes').hidden`, 'o chip');

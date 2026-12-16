@@ -498,6 +498,43 @@
     return descreverMotorista(m);
   }
 
+  // ── manifesto gerado a partir do quadro de Viagens: os pedidos esperam a escolha do carro ──
+  var paraGerar = null;   // {data, itens: [{linha, pedido, peso, local}]}
+  /** @return o que impede, ou '' depois de abrir a escolha do carro */
+  function gerarDaViagem(data, cartoes) {
+    if (ocupado()) return 'Termine ou saia do lançamento aberto na tela Lançar novo antes de gerar outro.';
+    var numero = new RegExp('^[1-9]\\d{' + (R.DIGITOS.pedido - 1) + '}$');
+    var ruins = cartoes.filter(function (c) { return !numero.test(numeroLimpo(c.pedido)) || !(c.peso > 0); });
+    if (ruins.length) return 'Sem número de pedido válido ou sem peso: linha ' + ruins.map(function (c) { return c.linha; }).join(', ') + '. Acerte o peso no cartão, ou o número na planilha.';
+    paraGerar = { data: data, itens: cartoes.map(function (c) { return { linha: c.linha, pedido: c.pedido, peso: c.peso, local: c.local }; }) };
+    estado.aba = 'novo'; estado.mensagem = ''; prog.buscaCarro = '';
+    desenhar(); carregarChegada(); window.scrollTo(0, 0);
+    return '';
+  }
+  function porOsPedidosDaViagem() {
+    var v = paraGerar, por = {};
+    paraGerar = null;
+    estado.itens = [];
+    v.itens.forEach(function (c) {
+      var n = Number(numeroLimpo(c.pedido));
+      if (por[n]) { por[n].peso = R.arred(por[n].peso + c.peso); return; }   // o mesmo pedido em duas linhas é uma entrega
+      estado.itens.push(por[n] = { pedido: n, peso: c.peso, junto: '', tipoManual: null, custoManual: null, obs: '', categoria: '', solicitante: '', repeticaoCategoria: '', repeticaoTexto: '', retirarErro: '' });
+    });
+    estado.viagem = { data: v.data, linhas: v.itens.map(function (c) { return { linha: c.linha, pedido: c.pedido, local: c.local }; }) };
+    if (dataValida(v.data)) estado.manifesto.data = v.data;
+    freteSegueSoma();
+    consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+  }
+  function avisoDeGeracao() {
+    var peso = paraGerar.itens.reduce(function (t, c) { return R.arred(t + c.peso); }, 0);
+    return h('section', { 'class': 'caixa gerar-da-viagem', 'aria-label': 'Gerar manifesto' }, [
+      h('h2', { texto: 'Gerar manifesto de ' + dataBR(paraGerar.data) + ': ' + quantidade(paraGerar.itens.length, 'pedido', 'pedidos') + ', ' + kg(peso) }),
+      h('p', { 'class': 'meta', texto: 'Escolha o carro da casa abaixo. Se for de terceiro, toque no motorista na fila ou na lista.' }),
+      escolhaDoCarro({ placas: [] }, function (p) { estado.cadastro = null; escolherMotorista({ nome: SESSAO.nomeFrota, placa: p, tipoVeiculo: '', frota: true }); }),
+      h('div', { 'class': 'acoes mt-2' }, [botao('Cancelar a geração', function () { paraGerar = null; desenhar(); }, 'leve')])
+    ]);
+  }
+
   // 1. Motorista
   function escolherMotorista(m) {
     var eraMotoboy = ehMotoboy(), tinha = !!estado.motorista;
@@ -508,6 +545,7 @@
     }
     if (estado.edicao) { freteSegueSoma(); ir(3); return; }
     if (typeof estado.base !== 'string') estado.base = conteudo(estado);
+    if (paraGerar) porOsPedidosDaViagem();
     // frota não tem cobrança: vai direto ao manifesto, com a última rota do carro já sugerida
     if (m.frota && !estado.programacao.rota && ((dados.rotasFrota || {})[m.placa])) { estado.programacao.rota = dados.rotasFrota[m.placa]; estado.programacao.rotaSugerida = true; }
     ir(m.frota ? 3 : 2);

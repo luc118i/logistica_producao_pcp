@@ -19,6 +19,7 @@
         listaDeLancados(m);
         return;
       }
+      if (paraGerar) m.appendChild(avisoDeGeracao());
       juntar(m, cabecalho('Fila de chegada', 'Marque cada motorista quando ele chegar. Depois toque em Roteirizar: o lançamento segue em 4 etapas.'));
       // no celular a ordem é esta; em tela larga a lateral vai para a direita
       var resto = h('div', { 'class': 'resto' }, [h('div', { 'class': 'secao' }, [h('h2', { id: 'tituloMarcar', tabindex: '-1', texto: 'Marcar chegada' })])]);

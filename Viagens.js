@@ -354,6 +354,62 @@ function lancViagensEditar(envio) {
   });
 }
 
+/**
+ * Corrige o peso de um pedido pelo quadro, por qualquer conta da empresa. Só a coluna Peso é escrita, e só se a linha
+ * continua como a tela a mostrou.
+ * @param envio {data, linha, pedido, local, antes: peso que a tela mostrou, peso: em kg}
+ */
+function lancViagensPeso(envio) {
+  return api_('lancViagensPeso', function () {
+    var usuario = lancExigirUsuario_(), e = envio || {}, data = viagensDataValida_(e.data), n = Number(e.linha);
+    var peso = typeof e.peso === 'number' && isFinite(e.peso) ? arredondar2(e.peso) : 0;
+    if (!data) throw new Error('Data inválida.');
+    if (!(peso > 0 && peso <= CONFIG.VIAGENS.PESO_MAXIMO_LINHA)) return { ok: false, problemas: ['Informe o peso em quilos, até ' + CONFIG.VIAGENS.PESO_MAXIMO_LINHA + ' kg.'] };
+    return lancComTrava_(function () {
+      var a = viagensAbrir_(), l = viagensTodas_(a).filter(function (x) { return x.linha === n; })[0];
+      var mesma = !!l && l.data === data && l.pedido.replace(/[.\s]/g, '') === String(e.pedido || '').replace(/[.\s]/g, '') && l.local === String(e.local || '');
+      if (mesma && l.peso === peso) return { ok: true, repetido: true };
+      if (!mesma || l.peso !== Number(e.antes)) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. O peso não foi alterado: atualize o quadro.'] };
+      a.sh.getRange(n, a.col.peso + 1).setValue(peso);
+      // pedido sem número é reconhecido também pelo peso: a etapa em que ele está acompanha a correção
+      if (!l.pedido) quadroTrocarChave_(data, quadroChave_(l), quadroChave_({ pedido: '', linha: n, peso: peso, local: l.local }));
+      SpreadsheetApp.flush();
+      registrarLog_('VIAGEM peso', usuario, 'linha ' + n + ', pedido ' + (l.pedido || 'sem número') + ': ' + l.peso + ' → ' + peso + ' kg');
+      return { ok: true };
+    });
+  });
+}
+
+/**
+ * Manifesto gerado a partir do quadro: as linhas que foram para ele recebem a placa e a caixa "status". Só as que estão
+ * na lista de pedidos gravada e continuam como o quadro mostrou. O manifesto já está salvo: falha aqui vira aviso.
+ * @param viagem {data, linhas: [{linha, pedido, local}]}; @return {string[]} avisos
+ */
+function viagensMarcarGeradas_(viagem, placa, pedidos, usuario) {
+  if (!viagem || !Array.isArray(viagem.linhas)) return [];
+  var aMao = ' Registre o veículo à mão no quadro da tela Viagens.';
+  try {
+    var data = viagensDataValida_(viagem.data), a = viagensAbrir_(), por = {};
+    viagensTodas_(a).forEach(function (l) { por[l.linha] = l; });
+    var daLista = viagensListaDeVeiculos_().filter(function (v) { return placaChave(v) === placaChave(placa); })[0];
+    if (!daLista) return ['A placa ' + placa + ' não está na lista da aba CONFIG: a Cronograma não foi marcada.'];
+    var feitos = pedidos.map(String), marcadas = [], fora = 0;
+    viagem.linhas.slice(0, CONFIG.PROGRAMACAO.MAX_ENTREGAS).forEach(function (m) {
+      var l = por[Number(m && m.linha)], pedido = String(m && m.pedido || '').replace(/[.\s]/g, '');
+      if (feitos.indexOf(pedido) < 0) return; // saiu do manifesto antes de salvar
+      if (!l || l.data !== data || l.pedido.replace(/[.\s]/g, '') !== pedido || l.local !== String(m.local) || (l.placa && placaChave(l.placa) !== placaChave(daLista))) { fora++; return; }
+      a.sh.getRange(l.linha, a.col.placa + 1).setValue(daLista);
+      if (a.col.entregue >= 0) a.sh.getRange(l.linha, a.col.entregue + 1).setValue(true);
+      marcadas.push('linha ' + l.linha + ' pedido ' + pedido);
+    });
+    SpreadsheetApp.flush();
+    if (marcadas.length) registrarLog_('VIAGEM placa', usuario, viagensDataBR_(data) + ' → ' + daLista + ' (manifesto gerado): ' + marcadas.join('; '));
+    return fora ? [fora + ' pedido(s) mudaram na Cronograma e não foram marcados.' + aMao] : [];
+  } catch (e) {
+    return ['O manifesto foi salvo, mas a Cronograma não foi marcada.' + aMao];
+  }
+}
+
 // ── gravação na aba da equipe ───────────────────────────────────────────────
 
 function viagensAbrir_() {

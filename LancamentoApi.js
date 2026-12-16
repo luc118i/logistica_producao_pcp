@@ -634,6 +634,7 @@ function lancSalvar(envio) {
       // numa edição, rota e observação são mudadas na própria Programação
       if (!anterior) progComplementarLancamento_(r.manifesto.numero, e.programacao, usuario);
       var avisos = avisosDaRetirada.concat(espelharViagem_(r.manifesto.numero, usuario));
+      if (!anterior) avisos = avisos.concat(viagensMarcarGeradas_(e.viagem, motorista.placa, r.avaliados.map(function (a) { return a.item.pedido; }), usuario));
       registrarLog_(anterior ? 'FRETE ALTERADO' : 'FRETE LANÇADO', usuario, JSON.stringify({ manifesto: numero, frete: r.frete, pedidos: r.avaliados.length }));
       var depois = lancLer_().grupos;
       return { ok: true, registro: lancRegistro_(depois[numero], pagamentos), avisos: avisos,
