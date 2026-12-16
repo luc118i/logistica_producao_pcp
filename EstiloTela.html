@@ -414,13 +414,22 @@
   .painel-dia caption { text-align: left; }
   .prog-rotas { display: flex; flex-wrap: wrap; gap: var(--e-2); margin: 0 0 var(--e-3); padding: 0; list-style: none; }
   .prog-rotas li { margin: 0; padding: var(--e-1) var(--e-3); border: 1px solid var(--borda); border-radius: var(--r-pilula); background: var(--superficie); font-size: var(--fs-sm); }
-  .viagem { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--e-2) var(--e-3); align-items: center; }
-  .viagem > .quem { grid-column: 1 / -1; }
+  .filtros-manifestos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--e-2) var(--e-3); align-items: end; margin: 0 0 var(--e-2); }
+  .filtros-manifestos > .campo:first-child { grid-column: span 2; }
+  .lista-manifestos { border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); }
+  .lista-manifestos .vazia { padding: var(--e-3); }
+  .cabecalho-lista { display: none; }
+  .viagem { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--e-2) var(--e-3); align-items: center; padding: var(--e-2) var(--e-3); }
+  .viagem + .viagem { border-top: 1px solid var(--borda); }
+  .viagem > .quem { grid-column: span 2; }
+  .viagem h2 { margin: 0; font-size: var(--fs-md, 1rem); }
   .viagem small { display: block; font-size: var(--fs-xs); color: var(--texto-3); }
   .viagem > .extra, .viagem > .obs-viagem { grid-column: 1 / -1; }
   @media (min-width: 1000px) {
-    .viagem { grid-template-columns: 2.4fr 1fr 1fr 1fr 1fr 1.2fr auto; }
+    .cabecalho-lista, .viagem { grid-template-columns: 82px minmax(0, 2.2fr) minmax(0, 1fr) 80px minmax(0, 1.1fr) minmax(0, 1fr) 104px 96px; }
+    .cabecalho-lista { display: grid; gap: var(--e-3); padding: var(--e-2) var(--e-3); border-bottom: 1px solid var(--borda); font-size: var(--fs-xs); color: var(--texto-3); }
     .viagem > .quem { grid-column: auto; }
+    .viagem > div:not(.extra) > small:first-child { display: none; }
   }
   .linha-motorista { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; }
   .abas.duas { grid-template-columns: repeat(2, 1fr); }

@@ -504,20 +504,56 @@
     var separacao = painelDaSeparacaoDoDia();
     if (separacao) caixa.appendChild(separacao);
     if (!d.viagens.length) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma entrega nesta data.' })); return; }
-    // filtro por rota: só quando há mais de uma rota nas viagens; "Todas" mostra tudo como antes
-    var rotasDasViagens = d.viagens.map(function (v) { return v.rota || 'Sem rota'; }).filter(function (r, i, l) { return l.indexOf(r) === i; });
-    if (rotasDasViagens.length < 2 || rotasDasViagens.indexOf(prog.filtroRota) < 0) prog.filtroRota = '';
-    var lista = prog.filtroRota ? d.viagens.filter(function (v) { return (v.rota || 'Sem rota') === prog.filtroRota; }) : d.viagens;
-    caixa.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'Manifestos (' + (lista.length === d.viagens.length ? t.viagens : lista.length + ' de ' + t.viagens) + ')' }));
-    if (rotasDasViagens.length > 1) {
-      var filtro = h('div', { 'class': 'filtro-rota', role: 'group', 'aria-label': 'Filtrar manifestos por rota' }, [''].concat(rotasDasViagens).map(function (r) {
-        var b = botao(r ? r : 'Todas', function () { prog.filtroRota = r; redesenharProgramacao(); }, 'leve pequeno');
-        b.setAttribute('aria-pressed', prog.filtroRota === r ? 'true' : 'false');
-        return b;
-      }));
-      caixa.appendChild(filtro);
-    }
-    lista.forEach(function (v) { caixa.appendChild(cartaoDaViagem(v)); });
+    listaDeManifestos(caixa, d.viagens);
+  }
+  function tipoDaViagem(v) { return v.origem === 'Frota' ? 'Frota' : ehProvisorio({ nome: v.motorista }) ? 'Sem terceiro' : 'Terceiro'; }
+  function rotaDaViagem(v) { return v.rota || 'Sem rota'; }
+  function unicos(l) { return l.filter(function (x, i) { return x && l.indexOf(x) === i; }); }
+  /** Os manifestos do dia em linhas, do primeiro ao último gerado, com pesquisa e filtros por rota, tipo e responsável. */
+  function listaDeManifestos(caixa, viagens) {
+    var opcoes = { rota: unicos(viagens.map(rotaDaViagem)), tipo: unicos(viagens.map(tipoDaViagem)), quem: unicos(viagens.map(function (v) { return v.responsavel; })).sort() };
+    var f = prog.filtros = prog.filtros || { texto: '', rota: '', tipo: '', quem: '' };
+    // um filtro que não existe mais nesta data deixa de valer, para a lista não ficar vazia sem explicação
+    Object.keys(opcoes).forEach(function (k) { if (opcoes[k].indexOf(f[k]) < 0) f[k] = ''; });
+    var emOrdem = viagens.slice().sort(function (a, b) { return String(a.gerado || '').localeCompare(String(b.gerado || '')) || a.manifesto - b.manifesto; });
+    var titulo = h('h2', { 'class': 'titulo-lista' }), resumo = h('p', { 'class': 'meta num', role: 'status' }), linhas = h('div', { 'class': 'lista-manifestos' });
+    var passa = function (v) {
+      var termo = soLetrasENumeros(semAcento(f.texto));
+      var onde = [v.placa, v.motorista, String(v.manifesto), v.responsavel, v.rota, v.observacao].concat(v.numeros || []);
+      return (!f.rota || rotaDaViagem(v) === f.rota) && (!f.tipo || tipoDaViagem(v) === f.tipo) && (!f.quem || v.responsavel === f.quem) &&
+        (!termo || onde.some(function (x) { return soLetrasENumeros(semAcento(String(x || ''))).indexOf(termo) >= 0; }));
+    };
+    var limpar = botao('Limpar filtros', function () { prog.filtros = null; redesenharProgramacao(); }, 'leve pequeno');
+    // só as linhas são redesenhadas: quem está digitando na pesquisa não perde o cursor
+    var mostrar = function () {
+      var lista = emOrdem.filter(passa);
+      var soma = function (k) { return lista.reduce(function (n, v) { return n + (v[k] || 0); }, 0); };
+      titulo.textContent = 'Manifestos (' + (lista.length === viagens.length ? viagens.length : lista.length + ' de ' + viagens.length) + ')';
+      resumo.textContent = quantidade(soma('entregas'), 'entrega', 'entregas') + ' · ' + ton(soma('peso')) + ' · na ordem em que foram gerados';
+      limpar.hidden = !(f.texto || f.rota || f.tipo || f.quem);
+      linhas.textContent = '';
+      if (!lista.length) { linhas.appendChild(h('p', { 'class': 'meta vazia', texto: 'Nenhum manifesto com esses filtros.' })); return; }
+      linhas.appendChild(h('div', { 'class': 'cabecalho-lista', 'aria-hidden': 'true' }, ['Gerado', 'Placa e motorista', 'Rota', 'Manifesto', 'Entregas', 'Peso', 'Tipo', ''].map(function (t) { return h('span', { texto: t }); })));
+      lista.forEach(function (v) { linhas.appendChild(linhaDaViagem(v)); });
+    };
+    var busca = h('input', { id: 'buscaManifesto', type: 'search', autocomplete: 'off', placeholder: 'Placa, motorista, manifesto ou pedido', 'data-foco': 'buscaManifesto' });
+    busca.value = f.texto;
+    busca.addEventListener('input', function () { f.texto = busca.value; mostrar(); });
+    var campoDeFiltro = function (chave, rotulo, todos) {
+      var s = h('select', { id: 'filtro_' + chave, 'data-foco': 'filtro:' + chave }, [h('option', { value: '', texto: todos })]
+        .concat(opcoes[chave].map(function (o) { return h('option', { value: o, texto: o }); })));
+      s.value = f[chave];
+      s.addEventListener('change', function () { f[chave] = s.value; mostrar(); });
+      return h('div', { 'class': 'campo' }, [h('label', { 'for': 'filtro_' + chave, texto: rotulo }), s]);
+    };
+    caixa.appendChild(titulo);
+    caixa.appendChild(h('div', { 'class': 'filtros-manifestos', role: 'group', 'aria-label': 'Filtrar manifestos' }, [
+      h('div', { 'class': 'campo' }, [h('label', { 'for': 'buscaManifesto', texto: 'Pesquisar' }), busca]),
+      campoDeFiltro('rota', 'Rota', 'Todas'), campoDeFiltro('tipo', 'Tipo', 'Todos'), campoDeFiltro('quem', 'Responsável', 'Todos'), limpar
+    ]));
+    caixa.appendChild(resumo);
+    caixa.appendChild(linhas);
+    mostrar();
   }
   function escolhaDoCarro(d) {
     var placas = (dados.frota && dados.frota.length ? dados.frota : d.placas) || [];
@@ -625,10 +661,12 @@
     var n = linhas.filter(function (l) { return l.pesoErrado; }).length;
     return n ? h('p', { 'class': 'aviso-viagem', texto: quantidade(n, 'pedido com peso errado, fora da soma.', 'pedidos com peso errado, fora da soma.') }) : null;
   }
-  function cartaoDaViagem(v) {
+  function linhaDaViagem(v) {
     var frota = v.origem === 'Frota', aberta = !!prog.form && !prog.form.nova && prog.form.manifesto === String(v.manifesto);
     var semTerceiro = !frota && ehProvisorio({ nome: v.motorista });
     var dado = function (rotulo, valor) { return h('div', {}, [h('small', { texto: rotulo }), h('span', { 'class': 'num', texto: valor })]); };
+    // "2026-12-16 08:05:33" → "16/12 08:05"
+    var gerado = /^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/.exec(v.gerado || '');
     var rotuloBotao = frota || v.rota ? 'Editar' : 'Informar rota';
     var editarBotao = botao(rotuloBotao, function () {
       abrirFormulario({ tipo: frota ? 'frota' : 'ajuste', id: v.id, nova: false, manifesto: String(v.manifesto), placa: v.placa, peso: numTexto(v.peso), responsavel: v.responsavel,
@@ -638,7 +676,8 @@
     }, 'leve pequeno');
     editarBotao.setAttribute('aria-label', rotuloBotao + ', manifesto ' + milhar(v.manifesto));
     editarBotao.setAttribute('data-foco', 'editarViagem');
-    return h('section', { 'class': 'caixa viagem', 'data-chave': 'viagem:' + v.manifesto }, [
+    return h('section', { 'class': 'viagem', 'data-chave': 'viagem:' + v.manifesto }, [
+      dado('Gerado', gerado ? gerado[2] + '/' + gerado[1] + ' ' + gerado[3] : '—'),
       h('div', { 'class': 'quem' }, [
         h('h2', { texto: v.placa || 'sem placa' }),
         h('div', { 'class': 'meta', texto: (frota ? 'Frota própria' : semTerceiro ? 'Sem terceiro definido' : v.motorista) + ' · ' + (v.responsavel || 'sem responsável') })

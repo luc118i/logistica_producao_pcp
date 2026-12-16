@@ -218,7 +218,7 @@ function progViagens_(data, grupos, linhas, info) {
       origem: PROG_LANCAMENTO, id: '', manifesto: a.manifesto, placa: a.placa, motorista: a.motorista, tipoVeiculo: a.tipoVeiculo,
       peso: a.peso || 0, responsavel: a.responsavel, rota: x && x.rota || '', observacao: x && x.observacao || '',
       qtdPedidos: progQuantosPedidos_(lancItens_(a)),
-      manual: !!digitadas, auto: auto
+      manual: !!digitadas, auto: auto, gerado: progGerado_(grupos[n], null), numeros: progNumeros_(lancItens_(a))
     }, digitadas || auto);
   });
   progFrotaAtiva_(linhas).filter(function (l) { return l.data === data; }).forEach(function (l) {
@@ -227,11 +227,27 @@ function progViagens_(data, grupos, linhas, info) {
     var auto = itens.length ? progDividir_(itens.map(function (i) { return i.pedido; }), info) : null;
     montar({
       origem: PROG_FROTA, id: l.id, manifesto: l.manifesto, placa: l.placa, motorista: '', tipoVeiculo: '', peso: l.peso || 0, responsavel: l.responsavel,
-      rota: l.rota, observacao: l.observacao, manual: !!digitadas || !auto, auto: auto, pedidos: itens, qtdPedidos: progQuantosPedidos_(itens)
+      rota: l.rota, observacao: l.observacao, manual: !!digitadas || !auto, auto: auto, pedidos: itens, qtdPedidos: progQuantosPedidos_(itens), gerado: progGerado_(grupos[l.manifesto], l), numeros: progNumeros_(itens)
     }, digitadas || auto || { d: 0, d1: 0, d3: 0 });
   });
   return viagens.sort(function (a, b) { return a.manifesto - b.manifesto; });
 }
+
+/**
+ * Quando o manifesto foi gerado ('yyyy-MM-dd HH:mm:ss'), para listar na ordem em que saíram. Editar não muda: vale a
+ * primeira versão do lançamento. Na entrega da frota, a hora vai dentro do código criado pela tela ("lf-<hora>-…").
+ */
+function progGerado_(grupo, frota) {
+  var texto = grupo ? grupo.primeira.registradoEm : '';
+  if (!texto && frota) {
+    var m = /lf-([0-9a-z]{8,9})-/.exec(frota.id);
+    texto = m ? dataHoraDeDate_(new Date(parseInt(m[1], 36))) : frota.atualizadoEm;
+  }
+  var p = /^(\d\d)\/(\d\d)\/(\d{4}) (.+)$/.exec(texto || '');
+  return p ? p[3] + '-' + p[2] + '-' + p[1] + ' ' + p[4] : '';
+}
+
+function progNumeros_(itens) { return itens.map(function (i) { return i.pedido; }); }
 
 /** Quantos pedidos diferentes há nos itens de uma viagem. */
 function progQuantosPedidos_(itens) {

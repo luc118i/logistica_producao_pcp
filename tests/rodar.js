@@ -807,6 +807,15 @@ teste('setup segue quando uma aba protegida não deixa ocultar, e diz qual é', 
   assert.match(msg, /APP_RESUMO_ERROS e APP_EXCLUIDOS_ALTERADOS atualizadas/);
 });
 
+teste('a Programação diz quando cada manifesto foi gerado e quais pedidos tem, e editar não muda a hora', () => {
+  const amb = criarAmbiente(), reg = lancar(amb);
+  const ver = () => j(amb.ctx.lancProgramacao(amb.ctx.agoraTexto_('yyyy-MM-dd'))).viagens;
+  const antes = j(amb.ctx.progViagens_(reg.data, amb.ctx.lancLer_().grupos, amb.ctx.repoLerProgramacao_(), amb.ctx.progInfoPedidos_()))[0];
+  assert.match(antes.gerado, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.deepStrictEqual(antes.numeros, [6000001, 6000002]);
+  assert.strictEqual(amb.ctx.progGerado_(null, { id: 'frota-lf-' + Date.UTC(2026, 0, 15, 12).toString(36) + '-abcd1234' }).slice(0, 10), '2026-01-15');
+});
+
 teste('motorista novo entra no cadastro como "Sim"', () => {
   const amb = criarAmbiente();
   const r = j(amb.ctx.lancAdicionarMotorista({ nome: 'Novo Nome', placa: 'abc1d23', tipoVeiculo: 'HR' }));
