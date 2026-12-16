@@ -194,3 +194,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p116: o quadro passou para **dentro do dia** do calendário (Viagens → Programação → tocar no dia), com a troca **Quadro / Lista**; a aba Andamento saiu.
 - p117: **um quadro por local** no dia; **Adicionar pedido** e **Limites de peso** liberados para qualquer conta (editar viagem, Nova viagem e veículo seguem com a Logística); limites com um campo por local; saiu a **Mensagem de um período**.
 - p118: botão de **copiar o número do pedido** (só dígitos, sem pontos) no quadro, na lista do dia e na tela de pedidos a gerar; **barra de pesquisa** no quadro (número, local, veículo ou situação).
+- p119: o `setup` oculta as abas `APP_*`, a `LOG_APP` e a `CONFIG` (o app lê e grava do mesmo jeito); para ver, **Ver → Páginas ocultas**. Rodar o `setup` de novo as oculta outra vez.

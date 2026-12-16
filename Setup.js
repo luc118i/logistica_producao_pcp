@@ -25,6 +25,13 @@ function setup() {
     var novas = repoCompletarColunas_(a[0], a[1]);
     if (novas.length) msg.push('Colunas criadas na ' + a[0] + ': ' + novas.join(', ') + '.');
   });
+  // as abas do sistema e a CONFIG ficam fora da vista (o app lê e grava do mesmo jeito)
+  var ocultas = ss.getSheets().filter(function (s) {
+    var n = s.getName();
+    return (/^APP_/.test(n) || n === CONFIG.ABA_LOG || n === CONFIG.LANCAMENTO.FICTICIOS.ABA) && !s.isSheetHidden();
+  });
+  ocultas.forEach(function (s) { s.hideSheet(); });
+  if (ocultas.length) msg.push('Abas ocultadas: ' + ocultas.map(function (s) { return s.getName(); }).join(', ') + '.');
   msg.push(atualizarBaseDeErros());
   var devolvidos = lancComTrava_(function () { return filaConciliar_(lancLer_().grupos, usuario_()); });
   if (devolvidos) msg.push('Fila: ' + devolvidos + ' motorista(s) de manifesto excluído ou alterado voltaram a esperar.');

@@ -33,7 +33,7 @@ function criarAba(nome, linhas, opcoes = {}) {
     insertRowsAfter(linha, n) { aba.celulas.splice(linha, 0, ...Array.from({ length: n }, () => completa([]))); },
     deleteRows(linha, n) { aba.celulas.splice(linha - 1, n); },
     appendRow(v) { const i = aba.getLastRow(); aba.celulas[i] = completa(v); },
-    setFrozenRows() {}, hideSheet() {},
+    setFrozenRows() {}, hideSheet() { this.oculta = true; return this; }, isSheetHidden() { return !!this.oculta; },
     getDataRange: () => aba.getRange(1, 1, Math.max(aba.getLastRow(), 1), largura),
     getRange(linha, coluna, nl = 1, nc = 1) {
       const listaDe = (l, c) => { const r = aba.validacoes[c]; return r ? (r.porLinha && r.porLinha[l]) || r.lista : null; };

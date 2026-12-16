@@ -67,7 +67,7 @@ function lancViagensEtapa(envio) {
       });
       if (atuais.indexOf(null) >= 0) return { ok: false, problemas: ['A planilha mudou. Nada foi movido: atualize o quadro e tente de novo.'] };
       var nome = CONFIG.VIAGENS.ABA_ANDAMENTO;
-      if (!planilha_().getSheetByName(nome)) criarAba_(nome, CAMPOS_ANDAMENTO);
+      if (!planilha_().getSheetByName(nome)) criarAba_(nome, CAMPOS_ANDAMENTO, true);
       var aba = lerAba_(nome, CAMPOS_ANDAMENTO), movidos = quadroMovidos_(data), novos = [], agora = agoraTexto_('dd/MM HH:mm');
       var formatos = formatosDaLinha_(CAMPOS_ANDAMENTO, aba.mapa, aba.largura);
       atuais.forEach(function (l) {

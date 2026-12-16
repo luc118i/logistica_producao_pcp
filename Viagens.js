@@ -220,7 +220,7 @@ function lancViagensLimite(envio) {
     if (limite < 0 || limite > CONFIG.VIAGENS.LIMITE_MAXIMO) return { ok: false, problemas: ['Informe o limite em quilos, até ' + CONFIG.VIAGENS.LIMITE_MAXIMO + ' kg.'] };
     return lancComTrava_(function () {
       var nome = CONFIG.VIAGENS.ABA_LIMITES;
-      if (!planilha_().getSheetByName(nome)) criarAba_(nome, CAMPOS_LIMITE);
+      if (!planilha_().getSheetByName(nome)) criarAba_(nome, CAMPOS_LIMITE, true);
       var aba = lerAba_(nome, CAMPOS_LIMITE);
       var iguais = aba.objetos.filter(function (o) { return viagensLocal_(o.local) === local; });
       var linha = iguais.length ? iguais[0]._linha : 0;
