@@ -105,7 +105,9 @@ function entregasIguais_(a, b) {
   if (a.length !== b.length) return false;
   return a.every(function (x, i) {
     return Object.keys(CONFIG.COLUNAS_ESCRITAS).concat('extra').every(function (c) {
-      return valorDaEntrega_(x[c], c) === valorDaEntrega_(b[i][c], c);
+      var um = valorDaEntrega_(x[c], c), outro = valorDaEntrega_(b[i][c], c);
+      // trocar à mão o nome completo pelo curto (ou o contrário) não conta como alteração
+      return um === outro || (c === 'motorista' && (ehNomeCurtoDe_(um, outro) || ehNomeCurtoDe_(outro, um)));
     });
   });
 }
@@ -196,6 +198,24 @@ function acrescentarMotoristaNaLista_(lida, primeira, existentes, regra, nome) {
 }
 /** Quantos itens o Google aceita numa lista digitada na validação. */
 var MAXIMO_DA_LISTA = 500;
+
+/** "Ney Rocha" é o nome curto de "NEY ROCHA DE MATOS SOBRINHO": as primeiras palavras, pelo menos duas. */
+function ehNomeCurtoDe_(curto, completo) {
+  var a = normalizar(curto), b = normalizar(completo);
+  return a.indexOf(' ') > 0 && b.indexOf(a + ' ') === 0;
+}
+
+/**
+ * O nome que vai para a coluna Motorista: a equipe usa nomes curtos na lista, e o cadastro pode ter o completo. Só
+ * encurta quando as duas primeiras palavras (ou mais) batem; um primeiro nome sozinho pode ser de outra pessoa.
+ */
+function nomeNaColuna_(lida, nome) {
+  var linha = Math.min(posicaoLivre_(lida, 1), lida.sheet.getMaxRows());
+  var lista = listaRestrita_(lida.sheet.getRange(linha, lida.mapa.motorista).getDataValidation()) || [];
+  var curtos = lista.filter(function (x) { return ehNomeCurtoDe_(x, nome); })
+    .sort(function (a, b) { return String(a).length - String(b).length; });
+  return curtos.length ? String(curtos[0]).trim() : nome;
+}
 
 /** Lê uma vez a lista da coluna Motorista onde entrará o próximo lançamento e devolve a pergunta "este nome é aceito?". */
 function aceitaNaColunaMotorista_() {

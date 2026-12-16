@@ -820,6 +820,23 @@ teste('a Programação diz quando cada manifesto foi gerado e quais pedidos tem,
   assert.strictEqual(amb.ctx.progGerado_(null, { id: 'frota-lf-' + Date.UTC(2026, 0, 15, 12).toString(36) + '-abcd1234' }).slice(0, 10), '2026-01-15');
 });
 
+teste('grava o nome curto da lista quando o cadastro tem o completo, e a edição continua valendo', () => {
+  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Zeca Silva', 'Zeca', 'Rui'], recusa: true } } });
+  assert.strictEqual(amb.ctx.ehNomeCurtoDe_('Ney Rocha', 'NEY ROCHA DE MATOS SOBRINHO'), true);
+  assert.strictEqual(amb.ctx.ehNomeCurtoDe_('Ney', 'NEY ROCHA'), false);
+  assert.strictEqual(amb.ctx.ehNomeCurtoDe_('Rocha Matos', 'NEY ROCHA DE MATOS'), false);
+  const lida = amb.ctx.repoLerEntregas_();
+  assert.strictEqual(amb.ctx.nomeNaColuna_(lida, 'ZECA SILVA DOS SANTOS'), 'Zeca Silva');
+  assert.strictEqual(amb.ctx.nomeNaColuna_(lida, 'ZECA PEREIRA'), 'ZECA PEREIRA');
+});
+
+teste('nome trocado à mão pelo curto não bloqueia a edição', () => {
+  const amb = criarAmbiente();
+  const um = [{ motorista: 'Ney Rocha' }], outro = [{ motorista: 'NEY ROCHA DE MATOS SOBRINHO' }];
+  assert.strictEqual(amb.ctx.entregasIguais_(um, outro), true);
+  assert.strictEqual(amb.ctx.entregasIguais_([{ motorista: 'Ney Souza' }], outro), false);
+});
+
 teste('motorista novo entra no cadastro como "Sim"', () => {
   const amb = criarAmbiente();
   const r = j(amb.ctx.lancAdicionarMotorista({ nome: 'Novo Nome', placa: 'abc1d23', tipoVeiculo: 'HR' }));

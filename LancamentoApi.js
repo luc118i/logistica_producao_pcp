@@ -370,13 +370,14 @@ function lancMotivoDaLinha_(a, motivoViagem) {
 }
 
 /** As linhas como vão para a ENTREGA & TONELADA 2. Responsável, Valor Pago (o frete da viagem) e alertas vão na primeira. */
-function lancLinhasDaPlanilha_(r, motorista, data, responsavel, motivoViagem) {
+function lancLinhasDaPlanilha_(r, motorista, data, responsavel, motivoViagem, entregas) {
+  var naColuna = nomeNaColuna_(entregas, motorista.nome);
   // os alertas são da viagem: vão na primeira linha, depois das justificativas escritas
   var alertas = regrasLancamento_().textosDosAlertas(r.viagem, motorista.tipoVeiculo, r.peso, r.frete);
   return r.avaliados.map(function (a, n) {
     var linha = {
       responsavel: n ? '' : responsavel, data: data, pedido: a.item.pedido, peso: a.item.peso, custo: a.item.custo, tipo: a.item.tipo,
-      manifesto: r.manifesto.numero, motorista: motorista.nome, valorPago: n ? '' : r.frete,
+      manifesto: r.manifesto.numero, motorista: naColuna, valorPago: n ? '' : r.frete,
       motivo: textoSeguro([lancMotivoDaLinha_(a, n ? '' : motivoViagem)].concat(n ? [] : alertas).filter(String).join(' | '), 1000)
     };
     Object.keys(linha).forEach(function (c) { linha[c] = valorDaEntrega_(linha[c], c); });
@@ -463,7 +464,7 @@ function lancPrepararRetirada_(numero, saindo, ctx) {
   var problemas = r.viagem.problemas.concat(r.errosEdicao, r.errosManifesto.filter(function (p) { return p.campo !== 'data' && p.campo !== 'manifesto'; }));
   if (problemas.length) return recusa(problemas.map(function (p) { return p.texto; }).join(' ') + ' Acerte esse manifesto em Editar lançado.');
   var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
-  var linhas = lancLinhasDaPlanilha_(r, reg.motorista, reg.data, reg.responsavel, motivoViagem);
+  var linhas = lancLinhasDaPlanilha_(r, reg.motorista, reg.data, reg.responsavel, motivoViagem, ctx.entregas);
   return {
     numero: numero,
     aviso: 'Saiu do manifesto ' + R.milhar(numero) + ': pedido ' + nomes + '. Frete dele: de ' + R.moeda(reg.frete) + ' para ' + R.moeda(r.frete) + '.',
@@ -604,7 +605,7 @@ function lancSalvar(envio) {
       if (recusadas.length) return { ok: false, problemas: recusadas.reduce(function (l, x) { return l.concat(x.problemas); }, []) };
 
       var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
-      var linhas = lancLinhasDaPlanilha_(r, motorista, String(e.data), responsavel, motivoViagem);
+      var linhas = lancLinhasDaPlanilha_(r, motorista, String(e.data), responsavel, motivoViagem, estado.entregas);
       var aplicadas = [], avisosDaRetirada = [];
       try {
         retiradas.forEach(function (x) { x.gravar(); aplicadas.push(x); avisosDaRetirada = avisosDaRetirada.concat(x.aviso, x.espelhar()); });

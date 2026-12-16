@@ -198,3 +198,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p121: na Programação, os manifestos do dia viraram uma **lista**, do primeiro ao último **gerado** (editar não muda a posição), com pesquisa (placa, motorista, manifesto ou pedido) e filtros por rota, tipo e responsável.
 - p122: o ícone da aba do navegador é o da Só Reparos (`CONFIG.ICONE`, o mesmo do site).
 - p123: motorista que não está na lista suspensa da coluna Motorista **entra na lista sozinho** ao salvar o frete (só das linhas novas para baixo, ou nas do manifesto editado). Só recusa se a coluna estiver protegida contra a conta do app ou a lista tiver 500 nomes.
+- p124: na coluna Motorista vai o **nome curto da lista** quando ele é o começo do nome do cadastro, com duas palavras ou mais ("Ney Rocha" para "NEY ROCHA DE MATOS SOBRINHO"). Para lista com um nome só ("Nivaldo"), o **Nome na planilha** da `APP_MOTORISTAS` precisa estar igual ao da lista.
