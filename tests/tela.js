@@ -186,10 +186,9 @@ async function main() {
       await esperar(`!!${aberto}`, 'um pedido sem veículo');
       const linha = await rodar(`${aberto}.dataset.linha`), cartao = `document.querySelector('#mes .cartao-quadro[data-linha="${linha}"]')`;
       await rodar(`${cartao}.querySelector('.peso-do-cartao').click()`);
-      await rodar(`(() => { const f = ${cartao}.querySelector('.editar-peso'); f.querySelector('input').value = '777'; T.botao('Salvar', f); })()`);
-      await esperar(`!!${cartao} && ${cartao}.querySelector('.peso-do-cartao').textContent.startsWith('777 kg')`, 'o peso corrigido');
-      await rodar(`${cartao}.querySelector('input[type=checkbox]').click()`);
-      await rodar(`T.botao('Gerar manifesto', document.getElementById('quadro'))`);
+      await rodar(`(() => { const f = ${cartao}.querySelector('.editar-peso'); f.querySelector('[name=peso]').value = '777'; f.querySelector('[name=destino]').value = 'Teste (GO)'; T.botao('Salvar', f); })()`);
+      await esperar(`!!${cartao} && ${cartao}.querySelector('.peso-do-cartao').textContent.startsWith('777 kg') && ${cartao}.querySelector('.destino-do-cartao').textContent.startsWith('TESTE-GO')`, 'o peso e o destino corrigidos');
+      await rodar(`T.botao('Gerar manifesto', ${cartao})`);
       await esperar(`!!document.getElementById('buscaCarro') && !!document.querySelector('.gerar-da-viagem')`, 'a escolha do carro');
       await rodar(`(() => { const c = document.getElementById('buscaCarro'); c.value = 'JHV9H16'; c.dispatchEvent(new Event('input', { bubbles: true }));
         document.querySelector('.gerar-da-viagem [data-foco^="carro:"]').click(); })()`);

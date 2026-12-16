@@ -1674,6 +1674,13 @@ teste('viagens: qualquer conta corrige o peso, só com a linha como estava', () 
   assert.strictEqual(j(amb.ctx.lancViagensPeso(envio)).ok, true);
   assert.strictEqual(j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes[0].peso, 1234.5);
   assert.strictEqual(j(amb.ctx.lancViagensPeso(envio)).repetido, true);
+  const outro = { data: '2026-11-03', linha: l.linha, pedido: l.pedido, local: l.local, antes: 1234.5, destino: 'unai (mg)' };
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(Object.assign({}, outro, { destino: ' ' }))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(Object.assign({}, outro, { local: 'OUTRO' }))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensPeso(outro)).ok, true);
+  const depois = j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes.find((c) => c.linha === l.linha);
+  assert.strictEqual(depois.local, 'UNAI-MG');
+  assert.strictEqual(depois.peso, 1234.5);
 });
 
 teste('viagens: o manifesto gerado põe a placa só nos pedidos que foram nele', () => {

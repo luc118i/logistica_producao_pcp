@@ -355,26 +355,33 @@ function lancViagensEditar(envio) {
 }
 
 /**
- * Corrige o peso de um pedido pelo quadro, por qualquer conta da empresa. Só a coluna Peso é escrita, e só se a linha
- * continua como a tela a mostrou.
- * @param envio {data, linha, pedido, local, antes: peso que a tela mostrou, peso: em kg}
+ * Corrige o peso e/ou o destino de um pedido pelo quadro, por qualquer conta da empresa. Só as colunas que mudaram são
+ * escritas, e só se a linha continua como a tela a mostrou.
+ * @param envio {data, linha, pedido, local: o que a tela mostrou, antes: peso mostrado, peso: novo (sem = não muda), destino: novo (sem = não muda)}
  */
 function lancViagensPeso(envio) {
   return api_('lancViagensPeso', function () {
     var usuario = lancExigirUsuario_(), e = envio || {}, data = viagensDataValida_(e.data), n = Number(e.linha);
+    var temPeso = e.peso !== undefined && e.peso !== null, temDestino = e.destino !== undefined && e.destino !== null;
     var peso = typeof e.peso === 'number' && isFinite(e.peso) ? arredondar2(e.peso) : 0;
+    var destino = temDestino ? viagensLocal_(String(e.destino).slice(0, 60)) : '';
     if (!data) throw new Error('Data inválida.');
-    if (!(peso > 0 && peso <= CONFIG.VIAGENS.PESO_MAXIMO_LINHA)) return { ok: false, problemas: ['Informe o peso em quilos, até ' + CONFIG.VIAGENS.PESO_MAXIMO_LINHA + ' kg.'] };
+    if (!temPeso && !temDestino) return { ok: false, problemas: ['Nada foi alterado.'] };
+    if (temPeso && !(peso > 0 && peso <= CONFIG.VIAGENS.PESO_MAXIMO_LINHA)) return { ok: false, problemas: ['Informe o peso em quilos, até ' + CONFIG.VIAGENS.PESO_MAXIMO_LINHA + ' kg.'] };
+    if (temDestino && !destino) return { ok: false, problemas: ['Informe o destino.'] };
     return lancComTrava_(function () {
       var a = viagensAbrir_(), l = viagensTodas_(a).filter(function (x) { return x.linha === n; })[0];
-      var mesma = !!l && l.data === data && l.pedido.replace(/[.\s]/g, '') === String(e.pedido || '').replace(/[.\s]/g, '') && l.local === String(e.local || '');
-      if (mesma && l.peso === peso) return { ok: true, repetido: true };
-      if (!mesma || l.peso !== Number(e.antes)) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. O peso não foi alterado: atualize o quadro.'] };
-      a.sh.getRange(n, a.col.peso + 1).setValue(peso);
-      // pedido sem número é reconhecido também pelo peso: a etapa em que ele está acompanha a correção
-      if (!l.pedido) quadroTrocarChave_(data, quadroChave_(l), quadroChave_({ pedido: '', linha: n, peso: peso, local: l.local }));
+      var mesmoPedido = !!l && l.data === data && l.pedido.replace(/[.\s]/g, '') === String(e.pedido || '').replace(/[.\s]/g, '');
+      var novoPeso = temPeso ? peso : l && l.peso, novoLocal = temDestino ? destino : l && l.local;
+      if (mesmoPedido && l.peso === novoPeso && l.local === novoLocal) return { ok: true, repetido: true };
+      if (!mesmoPedido || l.local !== String(e.local || '') || l.peso !== Number(e.antes)) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. Nada foi alterado: atualize o quadro.'] };
+      var mudou = [];
+      if (novoPeso !== l.peso) { a.sh.getRange(n, a.col.peso + 1).setValue(novoPeso); mudou.push('peso ' + l.peso + ' → ' + novoPeso + ' kg'); }
+      if (novoLocal !== l.local) { a.sh.getRange(n, a.col.local + 1).setValue(textoSeguro(novoLocal, 60)); mudou.push('destino ' + l.local + ' → ' + novoLocal); }
+      // pedido sem número é reconhecido também pelo peso e destino: a etapa em que ele está acompanha a correção
+      if (!l.pedido) quadroTrocarChave_(data, quadroChave_(l), quadroChave_({ pedido: '', linha: n, peso: novoPeso, local: novoLocal }));
       SpreadsheetApp.flush();
-      registrarLog_('VIAGEM peso', usuario, 'linha ' + n + ', pedido ' + (l.pedido || 'sem número') + ': ' + l.peso + ' → ' + peso + ' kg');
+      registrarLog_('VIAGEM corrigida', usuario, 'linha ' + n + ', pedido ' + (l.pedido || 'sem número') + ': ' + mudou.join('; '));
       return { ok: true };
     });
   });

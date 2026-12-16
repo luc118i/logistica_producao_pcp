@@ -43,12 +43,23 @@
     if (!vao.length) return;
     gravarNoQuadro('lancViagensEtapa', { data: quadro.data, etapa: etapa, cartoes: vao.map(paraOServidor) });
   }
-  function salvarPeso(c, texto) {
-    var soma = R.lerSoma(texto);
-    if (!soma || !(soma.total > 0)) { quadro.aviso = { tom: 'erro', texto: 'Informe o peso em quilos.' }; redesenharQuadro(); return; }
+  function corrigirCartao(c, textoDoPeso, destino) {
+    var envio = { data: quadro.data, linha: c.linha, pedido: c.pedido, local: c.local, antes: c.peso }, feito = [];
+    if (textoDoPeso.trim() !== (c.peso > 0 ? c.peso.toLocaleString('pt-BR') : '')) {
+      var soma = R.lerSoma(textoDoPeso);
+      if (!soma || !(soma.total > 0)) { quadro.aviso = { tom: 'erro', texto: 'Informe o peso em quilos.' }; redesenharQuadro(); return; }
+      envio.peso = soma.total; feito.push('peso ' + kg(soma.total));
+    }
+    if (destino.trim() !== c.local) {
+      if (!destino.trim()) { quadro.aviso = { tom: 'erro', texto: 'Informe o destino.' }; redesenharQuadro(); return; }
+      envio.destino = destino.trim(); feito.push('destino ' + envio.destino.toUpperCase());
+    }
     quadro.pesando = null;
-    gravarNoQuadro('lancViagensPeso', { data: quadro.data, linha: c.linha, pedido: c.pedido, local: c.local, antes: c.peso, peso: soma.total }, function () { return 'Peso corrigido para ' + kg(soma.total) + '.'; });
+    if (!feito.length) { redesenharQuadro(); return; }
+    gravarNoQuadro('lancViagensPeso', envio, function () { return 'Pedido corrigido: ' + feito.join(' e ') + '.'; });
   }
+  /** O botão do cartão leva os marcados juntos, se ele for um deles. */
+  function gerarDoCartao(c) { gerarManifesto(quadro.marcados[c.linha] ? marcadosDoQuadro().filter(function (x) { return !x.placa; }) : [c]); }
   function gerarManifesto(cartoes) {
     var problema = gerarDaViagem(quadro.data, cartoes);
     if (problema) { quadro.aviso = { tom: 'erro', texto: problema }; redesenharQuadro(); return; }
@@ -119,9 +130,14 @@
       var lista = porLocal[local], peso = pesoDe(lista), passou = limites[local] && peso > limites[local];
       var mais = botao('+ Pedido', function () { abrirPedidoNovo(d.data, local); });
       mais.setAttribute('aria-label', 'Adicionar pedido para ' + (local || 'sem destino')); mais.setAttribute('data-foco', 'maisNoLocal:' + local);
+      var semCarro = lista.filter(function (c) { return !c.placa; }), gerarTodos = null;
+      if (semCarro.length) {
+        gerarTodos = botao('Gerar manifesto (' + semCarro.length + ')', function () { gerarManifesto(semCarro); }, 'primario pequeno');
+        gerarTodos.setAttribute('aria-label', 'Gerar manifesto de ' + quantidade(semCarro.length, 'pedido', 'pedidos') + ' para ' + (local || 'sem destino')); gerarTodos.setAttribute('data-foco', 'gerarNoLocal:' + local);
+      }
       saida.appendChild(h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
         h('div', { 'class': 'topo-do-local' }, [h('h3', { texto: local || 'Sem destino' }),
-          h('span', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), mais]),
+          h('span', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), mais, gerarTodos]),
         h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(achados[local], local, e[0], e[1]); }))
       ]));
     });
@@ -188,23 +204,37 @@
     };
     var bot = c.situacao && !c.placa ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
     var pesando = quadro.pesando === c.linha;
+    var abrir = function (campo) { return function () { quadro.pesando = c.linha; redesenharQuadro(); var el = $('quadro').querySelector('.editar-peso [name="' + campo + '"]'); if (el) { el.focus(); el.select(); } }; };
     var peso = h('button', { type: 'button', 'class': 'num peso-do-cartao', title: 'Editar o peso', 'aria-label': 'Editar o peso do pedido ' + numero, 'data-foco': 'quadroPeso:' + c.linha, texto: (c.peso > 0 ? kg(c.peso) : 'sem peso') + ' ✎' });
-    peso.addEventListener('click', function () { quadro.pesando = c.linha; redesenharQuadro(); var el = $('quadro').querySelector('.editar-peso input'); if (el) { el.focus(); el.select(); } });
+    peso.addEventListener('click', abrir('peso'));
+    var destino = h('button', { type: 'button', 'class': 'destino-do-cartao', title: 'Editar o destino', 'aria-label': 'Editar o destino do pedido ' + numero, 'data-foco': 'quadroDestino:' + c.linha, texto: (c.local || 'sem destino') + ' ✎' });
+    destino.addEventListener('click', abrir('destino'));
     var editarPeso = null;
     if (pesando) {
-      var novo = h('input', { inputmode: 'decimal', maxlength: 20, autocomplete: 'off', 'aria-label': 'Peso em kg do pedido ' + numero, 'data-foco': 'quadroNovoPeso' });
-      novo.value = c.peso > 0 ? c.peso.toLocaleString('pt-BR') : '';
       var fechar = function () { quadro.pesando = null; redesenharQuadro(); };
-      novo.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fechar(); });
-      editarPeso = h('form', { 'class': 'editar-peso', novalidate: '' }, [novo, h('button', { type: 'submit', 'class': 'btn pequeno primario', texto: 'Salvar' }), botao('✕', fechar, 'leve pequeno')]);
-      editarPeso.addEventListener('submit', function (ev) { ev.preventDefault(); salvarPeso(c, novo.value); });
+      var entradaDe = function (nome, rotulo, valor, extra) {
+        var el = h('input', Object.assign({ name: nome, autocomplete: 'off', 'data-foco': 'quadroNovo:' + nome }, extra));
+        el.value = valor;
+        el.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fechar(); });
+        return { el: el, rotulo: h('label', {}, [h('small', { texto: rotulo }), el]) };
+      };
+      var novo = entradaDe('peso', 'Peso (kg)', c.peso > 0 ? c.peso.toLocaleString('pt-BR') : '', { inputmode: 'decimal', maxlength: 20 });
+      var onde = entradaDe('destino', 'Destino', c.local, { maxlength: 60, list: 'destinosDoQuadro' });
+      editarPeso = h('form', { 'class': 'editar-peso', novalidate: '' }, [novo.rotulo, onde.rotulo,
+        h('datalist', { id: 'destinosDoQuadro' }, ((consulta.dados && consulta.dados.locais) || []).map(function (x) { return h('option', { value: x }); })),
+        h('div', { 'class': 'acoes-da-edicao' }, [h('button', { type: 'submit', 'class': 'btn pequeno primario', texto: 'Salvar' }), botao('✕', fechar, 'leve pequeno')])]);
+      editarPeso.addEventListener('submit', function (ev) { ev.preventDefault(); corrigirCartao(c, novo.el.value, onde.el.value); });
     }
+    var gerar = c.placa ? null : botao('Gerar manifesto', function () { gerarDoCartao(c); }, 'primario pequeno gerar-do-cartao');
+    if (gerar) { gerar.setAttribute('aria-label', 'Gerar manifesto do pedido ' + numero); gerar.setAttribute('data-foco', 'quadroGerar:' + c.linha); }
     var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa || pesando ? null : 'true', 'data-linha': String(c.linha) }, [
       h('div', { 'class': 'linha-do-cartao' }, [h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero })]), c.pedido ? botaoCopiarPedido(c.pedido) : null, pesando ? null : peso]),
+      pesando ? null : destino,
       editarPeso,
       c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
       c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
+      gerar,
       h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), SESSAO.viagensEditor ? botaoDeEditar({ linha: c.linha, pedido: c.pedido }) : null, passo(1, 'Avançar ›')])
     ]);
     cartao.addEventListener('dragstart', function (ev) { ev.dataTransfer.setData('text/plain', String(c.linha)); });
