@@ -89,3 +89,36 @@ Vistas em 375 px: fila, etapas 2 a 4, lista de manifestos, Programação e Relat
 ## Arquivos alterados na auditoria (p100)
 
 `LancarFrete.html`, `Api.js`, `Setup.js`, `Ocorrencias.js`, `Config.js`, `README.md`, `tests/ambiente.js`, `tests/rodar.js`. 152 testes passaram. O celular foi conferido na lista de manifestos.
+
+## Auditoria final para a planilha oficial (16/12/2026, p118)
+
+### Conferido
+- 164 testes do servidor e 9 fluxos de tela passaram (dados fictícios).
+- O script da cópia (`.clasp-copia.json`, implantação @50 "p118") tem o mesmo código do repositório.
+- O projeto do `.clasp.json` está na **p81**, sem `EstiloTela`, `Tela*` e `Quadro`. Não tem arquivo que só exista lá.
+- As funções que gravam exigem usuário identificado; `setup`, `conferirPlanilha`, `importarMotoristas` e `atualizarBaseDeErros` só rodam pelo dono.
+- Nenhum ID de planilha está fixo no código: todos vêm das propriedades do script.
+
+### Não conferido
+- Planilhas real e cópia (abas, cabeçalhos, fórmulas, validações): a conta do Drive conectada não as enxerga.
+- Propriedades do script dos dois projetos, tempos reais e log do servidor.
+
+### Antes da virada
+1. **Decidir o destino do que já está na cópia.** Se houve lançamento real lá, ele não está na oficial. As abas `APP_LANCAMENTOS` e `APP_PROGRAMACAO` guardam posições de linha da cópia: não copiar para a oficial sem conferir.
+2. Confirmar qual projeto de script será o oficial (o do `.clasp.json` ou outro).
+3. Parar de lançar na cópia e fazer uma cópia de segurança da oficial.
+
+### Virada
+1. Propriedades do script no projeto oficial: `PLANILHA_ID` (oficial), `CONTROLE_PLANILHA_ID`, `PEDIDOS_PLANILHA_ID`, `ESCALA_PLANILHA_ID`, `VEICULOS_PLANILHA_ID` e, se usada na cópia, `ESCALA_ABA`.
+2. Tirar "(teste)" de `CONFIG.VERSAO` e enviar o código.
+3. Com a conta que vai publicar (edita a oficial e a planilha do bot; lê controle, escala e caminhões): `conferirPlanilha`, ler o resultado (limite das fórmulas, listas que recusam valores), `setup`, `importarMotoristas` (ou copiar a `APP_MOTORISTAS` já revisada) e revisar os ativos.
+4. Implantar como Web App e passar o endereço novo à equipe; arquivar a implantação da cópia.
+5. Avisar a equipe: não copiar à mão para a `Roteirização 2` o que o sistema já copia.
+
+### Primeiro dia
+Lançar um manifesto real, conferir as linhas na `ENTREGA & TONELADA 2` e na `Roteirização 2`, editar, e olhar o `LOG_APP`.
+
+### Pendências que não impedem a virada
+- Regra D / D1 / D3 ainda "a confirmar com a equipe".
+- Qualquer conta do domínio adiciona pedido, move o quadro e muda limites (p117).
+- README ainda diz que Viagens está oculta (`NA_TELA` está `true`).
