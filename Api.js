@@ -11,6 +11,7 @@ function doGet() {
   pagina.sessao = json({ conta: usuario_(), versao: CONFIG.VERSAO, nomeApp: CONFIG.NOME_APP, urlApp: '', provisorio: CONFIG.LANCAMENTO.MOTORISTA_PROVISORIO, nomeFrota: CONFIG.LANCAMENTO.NOME_FROTA, relatorio: podeVerRelatorio_(usuario_()), programacao: CONFIG.PROGRAMACAO, viagens: CONFIG.VIAGENS.NA_TELA, viagensEdicao: CONFIG.VIAGENS.EDICAO, viagensEditor: viagensPodeEditar_(usuario_()) });
   return pagina.evaluate()
     .setTitle('Produção')
+    .setFaviconUrl(CONFIG.ICONE)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
