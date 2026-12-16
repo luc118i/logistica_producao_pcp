@@ -306,8 +306,6 @@ function lancAdicionarMotorista(bruto) {
       if (igual) return { ok: true, motorista: igual, motoristas: cadastro };
       var problemas = R.validarMotorista(m, cadastro);
       if (problemas.length) return { ok: false, problemas: problemas.map(function (p) { return p.texto; }) };
-      // sem isto o cadastro seria aceito e o frete só seria recusado no fim
-      if (!aceitaNaColunaMotorista_()(m.nome)) return { ok: false, problemas: ['"' + m.nome + '" não está na lista da coluna Motorista da ' + CONFIG.ABA_ENTREGAS + '. Acrescente o nome na validação de dados da planilha e salve de novo.'] };
       repoAnexarMotoristas_([{ nome: textoSeguro(m.nome, 80), placa: placa, tipoVeiculo: m.tipoVeiculo, capacidade: '', ativo: 'Sim', nomeCadastro: '', origem: 'Lançar frete · ' + usuario + ' · ' + agoraTexto_() }]);
       registrarLog_('MOTORISTA NOVO', usuario, JSON.stringify({ nome: m.nome, placa: placa, tipo: m.tipoVeiculo }));
       return { ok: true, motorista: { nome: m.nome, placa: placa, tipoVeiculo: m.tipoVeiculo, capacidade: null }, motoristas: lancMotoristas_(repoLerMotoristas_()) };

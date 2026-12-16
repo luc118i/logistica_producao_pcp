@@ -122,8 +122,16 @@ teste('pedido digitado à mão antes pede motivo de reenvio', () => {
   assert.strictEqual(j(amb.ctx.lancHistorico([5000001], 170002)).naPlanilha, true);
 });
 
-teste('lista que recusa outros valores: avisa e não grava nada', () => {
-  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Rui'], recusa: true } } }), antes = copia(amb);
+teste('motorista fora da lista da coluna entra nela ao salvar, sem mexer nas linhas antigas', () => {
+  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Rui'], recusa: true } } });
+  lancar(amb);
+  assert.strictEqual(celula(amb, 5, 'J'), 'Zeca');
+  const lista = (l) => amb.entregas.getRange(l, 10).getDataValidation().getCriteriaValues()[0];
+  assert.deepStrictEqual([lista(4), lista(5), lista(6)], [['Rui'], ['Rui', 'Zeca'], ['Rui', 'Zeca']]);
+});
+
+teste('coluna Motorista protegida: não dá para acrescentar o nome, então avisa e não grava', () => {
+  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Rui'], recusa: true, protegida: true } } }), antes = copia(amb);
   assert.throws(() => amb.ctx.lancSalvar(envio()), /"Zeca" não está na lista da coluna Motorista/);
   assert.strictEqual(copia(amb), antes);
 });
@@ -142,19 +150,15 @@ teste('nome com espaço no fim na lista: grava a grafia exata e continua podendo
 });
 
 teste('cada linha é conferida na própria lista, não só na primeira', () => {
-  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Zeca'], recusa: true, porLinha: { 6: ['Rui'] } } } }), antes = copia(amb);
-  assert.throws(() => amb.ctx.lancSalvar(envio()), /"Zeca" não está na lista/);
-  assert.strictEqual(copia(amb), antes);
-  assert.strictEqual(amb.entregas.escritas, 0);
+  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Zeca'], recusa: true, porLinha: { 6: ['Rui'] } } } });
+  lancar(amb);
+  assert.deepStrictEqual([celula(amb, 5, 'J'), celula(amb, 6, 'J')], ['Zeca', 'Zeca']);
 });
 
-teste('motorista novo fora da lista da coluna é recusado já no cadastro', () => {
-  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Zeca', 'Novo Nome'], recusa: true } } });
-  const r = j(amb.ctx.lancAdicionarMotorista({ nome: 'Outro Nome', placa: 'abc1d23', tipoVeiculo: 'HR' }));
-  assert.strictEqual(r.ok, false);
-  assert.match(r.problemas[0], /não está na lista da coluna Motorista/);
-  assert.strictEqual(amb.ctx.repoLerMotoristas_().length, 4);
-  assert.strictEqual(j(amb.ctx.lancAdicionarMotorista({ nome: 'Novo Nome', placa: 'abc1d23', tipoVeiculo: 'HR' })).ok, true);
+teste('motorista novo fora da lista da coluna é cadastrado; o nome entra na lista no primeiro frete', () => {
+  const amb = criarAmbiente({ validacoes: { 10: { lista: ['Zeca'], recusa: true } } });
+  assert.strictEqual(j(amb.ctx.lancAdicionarMotorista({ nome: 'Outro Nome', placa: 'abc1d23', tipoVeiculo: 'HR' })).ok, true);
+  assert.strictEqual(amb.ctx.repoLerMotoristas_().length, 5);
 });
 
 teste('importarMotoristas: nome que a lista recusa fica como "Revisar"', () => {

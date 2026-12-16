@@ -161,16 +161,41 @@ function exigirValoresAceitos_(lida, inicio, existentes, linhas, soAjustar) {
   var conferir = Math.max(1, Math.min(existentes, linhas.length, lida.sheet.getMaxRows() - inicio + 1));
   var primeira = Math.min(inicio, lida.sheet.getMaxRows());
   ['responsavel', 'tipo', 'motorista'].forEach(function (c) {
-    var regras = lida.sheet.getRange(primeira, lida.mapa[c], conferir, 1).getDataValidations();
+    var regras = lida.sheet.getRange(primeira, lida.mapa[c], conferir, 1).getDataValidations(), novos = [];
     linhas.forEach(function (l, i) {
       var v = String(celulaDaEntrega_(l, c)), lista = listaRestrita_(regras[Math.min(i, conferir - 1)][0]);
       if (!v || !lista) return;
       var item = itemDaLista_(lista, v);
       if (item !== null) { l._cru = l._cru || {}; l._cru[c] = item; return; }
+      // motorista que ainda não está na lista entra nela, em vez de recusar o lançamento
+      if (c === 'motorista' && !soAjustar && (novos.indexOf(v) >= 0 || acrescentarMotoristaNaLista_(lida, primeira, existentes, regras[0][0], v))) { novos.push(v); return; }
       if (!soAjustar) throw new Error('"' + v + '" não está na lista da coluna ' + CONFIG.COLUNAS_ESCRITAS[c] + '. Acrescente na validação de dados da planilha e tente de novo. Nada foi gravado.');
     });
   });
 }
+
+/**
+ * Põe o nome na lista suspensa da coluna Motorista, das linhas que vão receber este lançamento para baixo (num
+ * manifesto novo) ou só nas dele (numa edição). As linhas de fretes antigos não são tocadas.
+ * @return false se não deu (lista cheia, coluna protegida ou lista vinda de um intervalo): aí o lançamento é recusado
+ */
+function acrescentarMotoristaNaLista_(lida, primeira, existentes, regra, nome) {
+  var lista = listaRestrita_(regra);
+  if (!lista || lista.length >= MAXIMO_DA_LISTA) return false;
+  try {
+    var linhas = Math.max(1, Math.min(existentes, lida.sheet.getMaxRows() - primeira + 1));
+    var nova = regra.copy().requireValueInList(lista.concat([nome]), regra.getCriteriaValues()[1] !== false).build();
+    lida.sheet.getRange(primeira, lida.mapa.motorista, linhas, 1).setDataValidation(nova);
+    SpreadsheetApp.flush();
+  } catch (e) {
+    console.error('Não consegui acrescentar "' + nome + '" à lista de motoristas: ' + e);
+    return false;
+  }
+  registrarLog_('MOTORISTA NA LISTA', usuario_(), nome);
+  return true;
+}
+/** Quantos itens o Google aceita numa lista digitada na validação. */
+var MAXIMO_DA_LISTA = 500;
 
 /** Lê uma vez a lista da coluna Motorista onde entrará o próximo lançamento e devolve a pergunta "este nome é aceito?". */
 function aceitaNaColunaMotorista_() {

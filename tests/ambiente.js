@@ -37,7 +37,7 @@ function criarAba(nome, linhas, opcoes = {}) {
     getDataRange: () => aba.getRange(1, 1, Math.max(aba.getLastRow(), 1), largura),
     getRange(linha, coluna, nl = 1, nc = 1) {
       const listaDe = (l, c) => { const r = aba.validacoes[c]; return r ? (r.porLinha && r.porLinha[l]) || r.lista : null; };
-      const regraDe = (l, c) => { const lista = listaDe(l, c); if (!lista) return null; const faixaDaLista = aba.validacoes[c].intervalo; return { getAllowInvalid: () => !aba.validacoes[c].recusa, getCriteriaType: () => (faixaDaLista ? 'VALUE_IN_RANGE' : 'VALUE_IN_LIST'), getCriteriaValues: () => [faixaDaLista ? { getDisplayValues: () => lista.map((x) => [x]).concat([['']]) } : lista.slice()] }; };
+      const regraDe = (l, c) => { const lista = listaDe(l, c); if (!lista) return null; const faixaDaLista = aba.validacoes[c].intervalo; return { copy: () => { let itens = lista; const b = { requireValueInList: (x) => { itens = x.slice(); return b; }, build: () => ({ itens }) }; return b; }, getAllowInvalid: () => !aba.validacoes[c].recusa, getCriteriaType: () => (faixaDaLista ? 'VALUE_IN_RANGE' : 'VALUE_IN_LIST'), getCriteriaValues: () => [faixaDaLista ? { getDisplayValues: () => lista.map((x) => [x]).concat([['']]) } : lista.slice()] }; };
       if (linha < 1 || coluna < 1 || nl < 1 || nc < 1 || linha + nl - 1 > Math.max(aba.celulas.length, 1)) throw new Error('intervalo fora da aba ' + nome + ': ' + [linha, coluna, nl, nc]);
       const ler = () => Array.from({ length: nl }, (_, i) => Array.from({ length: nc }, (_, j) => { const v = (aba.celulas[linha - 1 + i] || [])[coluna - 1 + j]; return v === undefined ? '' : v; }));
       const faixa = {
@@ -61,6 +61,13 @@ function criarAba(nome, linhas, opcoes = {}) {
         setNumberFormats: () => faixa, setFontWeight: () => faixa,
         getFormula: () => aba.formulas[linha + ',' + coluna] || '',
         getDataValidation: () => regraDe(linha, coluna),
+        setDataValidation(regra) {
+          const r = aba.validacoes[coluna];
+          if (r.protegida) throw new Error('célula protegida');
+          r.porLinha = r.porLinha || {};
+          for (let i = 0; i < nl; i++) r.porLinha[linha + i] = regra.itens;
+          return faixa;
+        },
         getDataValidations: () => Array.from({ length: nl }, (_, i) => Array.from({ length: nc }, (_, k) => regraDe(linha + i, coluna + k)))
       };
       return faixa;
