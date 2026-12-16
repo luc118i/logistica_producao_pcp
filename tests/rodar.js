@@ -797,6 +797,16 @@ teste('setup oculta as abas do sistema e a CONFIG, e só elas', () => {
   assert.doesNotMatch(amb.ctx.setup(), /Abas ocultadas/);
 });
 
+teste('setup segue quando uma aba protegida não deixa ocultar, e diz qual é', () => {
+  const amb = criarAmbiente();
+  amb.pcp.getSheets().forEach((s) => { s.oculta = false; });
+  amb.pcp.getSheetByName('CONFIG').hideSheet = () => { throw new Error('célula protegida'); };
+  const msg = amb.ctx.setup();
+  assert.match(msg, /Não consegui ocultar \(aba protegida\): CONFIG\./);
+  assert.strictEqual(amb.pcp.getSheetByName('APP_LANCAMENTOS').isSheetHidden(), true);
+  assert.match(msg, /APP_RESUMO_ERROS e APP_EXCLUIDOS_ALTERADOS atualizadas/);
+});
+
 teste('motorista novo entra no cadastro como "Sim"', () => {
   const amb = criarAmbiente();
   const r = j(amb.ctx.lancAdicionarMotorista({ nome: 'Novo Nome', placa: 'abc1d23', tipoVeiculo: 'HR' }));

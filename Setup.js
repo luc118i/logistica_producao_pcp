@@ -30,8 +30,14 @@ function setup() {
     var n = s.getName();
     return (/^APP_/.test(n) || n === CONFIG.ABA_LOG || n === CONFIG.LANCAMENTO.FICTICIOS.ABA) && !s.isSheetHidden();
   });
-  ocultas.forEach(function (s) { s.hideSheet(); });
-  if (ocultas.length) msg.push('Abas ocultadas: ' + ocultas.map(function (s) { return s.getName(); }).join(', ') + '.');
+  var feitas = [], protegidas = [];
+  ocultas.forEach(function (s) {
+    // aba protegida contra esta conta recusa: segue para as outras e diz qual foi
+    try { s.hideSheet(); SpreadsheetApp.flush(); feitas.push(s.getName()); }
+    catch (e) { protegidas.push(s.getName()); }
+  });
+  if (feitas.length) msg.push('Abas ocultadas: ' + feitas.join(', ') + '.');
+  if (protegidas.length) msg.push('Não consegui ocultar (aba protegida): ' + protegidas.join(', ') + '. Oculte pela conta dona da planilha ou libere ' + Session.getEffectiveUser().getEmail() + ' na proteção.');
   msg.push(atualizarBaseDeErros());
   var devolvidos = lancComTrava_(function () { return filaConciliar_(lancLer_().grupos, usuario_()); });
   if (devolvidos) msg.push('Fila: ' + devolvidos + ' motorista(s) de manifesto excluído ou alterado voltaram a esperar.');
