@@ -163,7 +163,13 @@ function criarRegrasLancamento_(config) {
         else if (!res.retirarDe && !ctx.anteriores.some(function (x) { return daTela(x) && x.saiu; })) erro('repeticaoCategoria', 'Este pedido não está em um manifesto lançado por esta tela: escolha outro motivo.');
       }
       if (!item.repeticaoCategoria) erro('repeticaoCategoria', 'Pedido já enviado: escolha o motivo do novo envio.');
-      if (!explicacaoValida(item.repeticaoTexto, 'simples')) erro('repeticaoTexto', 'Pedido já enviado: explique o novo envio com uma frase curta.');
+      // retorno: o motivo escolhido na lista já basta; "Outro" é uma frase escrita
+      if (item.repeticaoCategoria === CATEGORIA_RETORNO) {
+        if (MOTIVOS_RETORNO.indexOf(item.repeticaoTexto) < 0 && !explicacaoValida(item.repeticaoTexto, 'simples')) {
+          if (item.repeticaoTexto || item.retornoMotivo === 'Outro') erro('repeticaoTexto', 'Explique o retorno com uma frase curta.');
+          else erro('retornoMotivo', 'Escolha o motivo do retorno.');
+        }
+      } else if (!explicacaoValida(item.repeticaoTexto, 'simples')) erro('repeticaoTexto', 'Pedido já enviado: explique o novo envio com uma frase curta.');
     }
 
     // frota da casa: só pedido e peso; não há tipo de cobrança, valor nem observação de valor
@@ -278,6 +284,8 @@ function criarRegrasLancamento_(config) {
   }
 
   var MOTIVO_RETIRADA = 'Pedido removido do manifesto antigo';
+  var CATEGORIA_RETORNO = 'Retorno de manifesto';
+  var MOTIVOS_RETORNO = ['Cliente ausente', 'Cliente recusou', 'Endereço errado ou não encontrado', 'Pedido errado ou incompleto', 'Avaria', 'Falta de tempo na rota', 'Veículo com problema'];
   /** Envio registrado pela própria tela (o digitado à mão não tem valor; o deste lançamento não é "outro manifesto"). */
   function daTela(x) { return !x.cancelado && !x.nesteLancamento && x.ordem > 0; }
   /** O manifesto de onde o pedido ainda pode sair: o mais recente em que ele continua. 0 = nenhum. */
@@ -497,7 +505,7 @@ function criarRegrasLancamento_(config) {
       { lancados: (ctx.numerosUsados || []).filter(function (n) { return !reg || n !== reg.numero; }), hoje: ctx.hoje });
     var itens = entrada.itens.map(function (i) {
       return { pedido: i.pedido, peso: i.peso, tipo: i.tipo, custo: i.custo, obs: i.obs || '', categoria: i.categoria || '', solicitante: i.solicitante || '',
-        repeticaoCategoria: i.repeticaoCategoria || '', repeticaoTexto: i.repeticaoTexto || '', retirarErro: i.retirarErro || '', junto: Number(i.junto) || 0 };
+        repeticaoCategoria: i.repeticaoCategoria || '', repeticaoTexto: i.repeticaoTexto || '', retirarErro: i.retirarErro || '', retornoMotivo: i.retornoMotivo || '', junto: Number(i.junto) || 0 };
     });
     // mesmo cliente e endereço: os pedidos de depois seguem o tipo do primeiro; por entrega, só o primeiro tem valor
     var entregas = frota ? itens.map(function (i, n) { return { principal: n, pedidos: [i.pedido], peso: i.peso }; }) : entregasDosItens(itens, ctx.juntos);
@@ -567,7 +575,7 @@ function criarRegrasLancamento_(config) {
 
   var api = {
     avaliarLancamento: avaliarLancamento, descreverMudancas: descreverMudancas, descreverPedido: descreverPedido, NOMES_TIPO: NOMES_TIPO, DIGITOS: DIGITOS,
-    validarCancelamento: validarCancelamento, MOTIVO_RETIRADA: MOTIVO_RETIRADA, retirarPedidos: retirarPedidos, bloqueioDeEdicao: bloqueioDeEdicao, liberacoes: liberacoes, compararLancamento: compararLancamento,
+    validarCancelamento: validarCancelamento, MOTIVO_RETIRADA: MOTIVO_RETIRADA, CATEGORIA_RETORNO: CATEGORIA_RETORNO, MOTIVOS_RETORNO: MOTIVOS_RETORNO, retirarPedidos: retirarPedidos, bloqueioDeEdicao: bloqueioDeEdicao, liberacoes: liberacoes, compararLancamento: compararLancamento,
     TIPOS_VEICULO: TIPOS_VEICULO, normalizarPlaca: normalizarPlaca, validarMotorista: validarMotorista, validarManifesto: validarManifesto, dataLimite: dataLimite, validarNovoPedido: validarNovoPedido,
     REGRAS: REGRAS, TIPOS: TIPOS, textosDosAlertas: textosDosAlertas, TIPOS_DE_ERRO: config.tiposDeErro, GRUPOS_DO_QUE_ACONTECEU: config.gruposDoQueAconteceu, soTrocaDeProvisorio: soTrocaDeProvisorio, problemaDoTipoDeErro: problemaDoTipoDeErro, textoTrocaParaTonelada: textoTrocaParaTonelada, milhar: milhar, moeda: moeda, arred: arred, lerNumero: lerNumero, lerSoma: lerSoma, viagensPorCarro: viagensPorCarro, mensagemDeViagens: mensagemDeViagens, pisoDoVeiculo: pisoDoVeiculo, sugerirTipo: sugerirTipo,
     custoPadrao: custoPadrao, valorDoItem: valorDoItem, explicacaoValida: explicacaoValida, avaliarItem: avaliarItem,

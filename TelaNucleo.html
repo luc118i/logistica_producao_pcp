@@ -2,7 +2,7 @@
   var R = window.Regras;
   var NOMES = { ENTREGA: 'Entrega', TONELADA: 'Tonelada', NOTURNA: 'Noturna', 'INTER ESTADUAL': 'Interestadual' };
   var CATEGORIAS_OBS = ['Distância ou fora de rota', 'Difícil acesso', 'Escada ou rampa', 'Urgência', 'Guarda de material', 'Outro'];
-  var CATEGORIAS_REP = [R.MOTIVO_RETIRADA, 'Saiu de outro manifesto', 'Carga dividida em duas entregas', 'Entrega parcial', 'Reentrega', 'Complemento ou item que faltou', 'Outro'];
+  var CATEGORIAS_REP = [R.MOTIVO_RETIRADA, 'Saiu de outro manifesto', 'Carga dividida em duas entregas', 'Entrega parcial', R.CATEGORIA_RETORNO, 'Reentrega', 'Complemento ou item que faltou', 'Outro'];
   var FORMAS = [
     ['PESO', 'Tonelada e Entrega (padrão)', 'A partir de 1.000 kg cobra por tonelada; abaixo disso, por entrega.'],
     ['NOTURNA', 'Noturna', 'Sem tabela: o valor é informado em cada pedido.'],
@@ -266,7 +266,7 @@
       itens: estado.itens.map(function (i, n) {
         var e = efetivos[n];
         return { pedido: i.pedido, peso: i.peso, tipo: e.tipo, custo: R.lerNumero(e.custoTexto), obs: e.obs, categoria: e.categoria, solicitante: e.solicitante,
-          repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, retirarErro: i.retirarErro, junto: Number(i.junto) || 0 };
+          repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, retirarErro: i.retirarErro, retornoMotivo: i.retornoMotivo, junto: Number(i.junto) || 0 };
       }),
       frete: estado.freteEditado ? R.lerNumero(estado.frete) : undefined,
       motivoViagem: estado.motivoViagem, motivoAlteracao: estado.edicao ? estado.edicao.motivo : ''

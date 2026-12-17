@@ -195,6 +195,18 @@
     var tipo = escolha(tipoCaixa, 'tipo', R.TIPOS.map(function (t) { return [t, NOMES[t]]; }), '', function () {
       i.tipoManual = tipoCaixa.tipo; i.custoManual = null; custo.value = efetivo(i, a.entrega && a.entrega.peso).custoTexto;
     });
+    // retorno de manifesto: o motivo vem de uma lista (vai no texto do reenvio); só "Outro" é escrito à mão
+    var motivos = R.MOTIVOS_RETORNO, noTexto = motivos.indexOf(i.repeticaoTexto) >= 0;
+    var retorno = { motivo: i.retornoMotivo || (noTexto ? i.repeticaoTexto : i.repeticaoTexto ? 'Outro' : '') };
+    var explicacao = entrada(i, 'repeticaoTexto', { maxlength: 300 });
+    var escolhaDoRetorno = escolha(retorno, 'motivo', pares(motivos.concat('Outro')), 'Escolha…', function () {
+      i.retornoMotivo = retorno.motivo;
+      i.repeticaoTexto = explicacao.value = retorno.motivo === 'Outro' ? '' : retorno.motivo;
+    });
+    var categoria = escolha(i, 'repeticaoCategoria', pares(CATEGORIAS_REP), 'Escolha…', function () {
+      if (i.repeticaoCategoria !== R.CATEGORIA_RETORNO && motivos.indexOf(i.repeticaoTexto) >= 0) i.repeticaoTexto = explicacao.value = '';
+      retorno.motivo = i.retornoMotivo = escolhaDoRetorno.value = '';
+    });
     return h('section', { 'class': 'caixa', 'data-item': n, 'aria-label': 'Pedido ' + milhar(i.pedido) }, [
       h('div', { 'class': 'topo' }, [h('h2', { texto: 'Pedido ' + milhar(i.pedido) }), h('span', { 'class': 'meta', texto: kg(i.peso) }),
         botao('Remover', function () {
@@ -207,8 +219,9 @@
         h('ul', { 'class': 'envios', 'data-parte': 'envios' }),
         h('p', { 'class': 'instrucao', texto: 'Informe o motivo abaixo ou toque em Remover.' }),
         h('div', { 'class': 'campos' }, [
-          campo('Motivo do novo envio', escolha(i, 'repeticaoCategoria', pares(CATEGORIAS_REP), 'Escolha…'), 'repeticaoCategoria', true),
-          campo('Explique em uma frase', entrada(i, 'repeticaoTexto', { maxlength: 300 }), 'repeticaoTexto', true)
+          campo('Motivo do novo envio', categoria, 'repeticaoCategoria', true),
+          campo('Motivo do retorno', escolhaDoRetorno, 'retornoMotivo', true),
+          campo('Explique em uma frase', explicacao, 'repeticaoTexto', true)
         ]),
         h('div', { 'data-parte': 'retirada', hidden: '' }, [
           h('p', { 'class': 'instrucao', 'data-parte': 'efeito', role: 'status' }),
@@ -406,6 +419,9 @@
       parte('consulta').textContent = !consulta ? '' : consulta.status === 'carregando' ? 'Conferindo envios anteriores…' : 'Não consegui conferir envios anteriores. A conferência será feita ao salvar.';
       parte('repetido').hidden = !a.repetido;
       parte('retirada').hidden = !a.retirarDe;
+      var voltou = i.repeticaoCategoria === R.CATEGORIA_RETORNO, campoDe = function (nome) { return el.querySelector('[data-campo="' + nome + '"]').closest('.campo'); };
+      campoDe('retornoMotivo').hidden = !voltou;
+      campoDe('repeticaoTexto').hidden = voltou && !(i.retornoMotivo === 'Outro' || (i.repeticaoTexto && R.MOTIVOS_RETORNO.indexOf(i.repeticaoTexto) < 0));
       parte('efeito').textContent = a.retirarDe ? efeitoDaRetirada(a.retirarDe, c) : '';
       if (a.repetido) {
         var envios = parte('envios');

@@ -509,6 +509,14 @@ teste('o alerta vem depois da justificativa escrita, some quando a edição reso
 });
 
 // ── pedidos com mais de uma viagem ──────────────────────────────────────────
+teste('retorno de manifesto: o motivo da lista basta; sem motivo ou "Outro" sem frase não passa', () => {
+  const R = criarAmbiente().ctx.regrasLancamento_();
+  const problemas = (extra) => R.avaliarItem(Object.assign({ pedido: 1, peso: 10, repeticaoCategoria: R.CATEGORIA_RETORNO, repeticaoTexto: '' }, extra), { frota: true, anteriores: [{ manifesto: 1 }] }).problemas.map((p) => p.campo);
+  assert.deepStrictEqual(Array.from(problemas({ repeticaoTexto: 'Avaria' })), []);
+  assert.deepStrictEqual(Array.from(problemas({})), ['retornoMotivo']);
+  assert.deepStrictEqual(Array.from(problemas({ retornoMotivo: 'Outro' })), ['repeticaoTexto']);
+  assert.deepStrictEqual(Array.from(problemas({ repeticaoTexto: 'obra estava fechada no dia' })), []);
+});
 const reenvio = (pedido) => item(pedido, 60, 'ENTREGA', 95, { repeticaoCategoria: 'Reentrega', repeticaoTexto: 'cliente não estava no local' });
 const diaAtras = (k) => { const d = new Date(Date.now() - k * 86400000), z = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
 const brDe = (iso) => iso.split('-').reverse().join('/');
