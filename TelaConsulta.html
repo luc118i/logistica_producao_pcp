@@ -29,12 +29,14 @@
   }
 
   function desenharConsulta(m) {
-    m.appendChild(h('h1', { texto: 'Viagens', tabindex: '-1', id: 'titulo' }));
+    var vp = h('div', { 'class': 'vp' }), titulo = h('h1', { texto: 'Viagens', tabindex: '-1', id: 'titulo' });
+    var cabeca = h('header', { 'class': 'vp-cabeca' }, [titulo]);
+    vp.appendChild(cabeca); m.appendChild(vp); m = vp;
     if (consulta.form) { formularioDaViagem(m); return; }
     if (consulta.novoPedido) { formularioDoPedidoNovo(m); return; }
     if (consulta.salvo) m.appendChild(h('p', { 'class': 'nota ok', role: 'status', texto: consulta.salvo }));
     var diaAberto = function () { return consulta.parte === 'programacao' ? consulta.dia : ''; };
-    m.appendChild(h('div', { 'class': 'acoes mb-3' }, [
+    cabeca.appendChild(h('div', { 'class': 'acoes' }, [
       botao('+ Adicionar pedido', function () { abrirPedidoNovo(diaAberto()); }, 'primario'),
       SESSAO.viagensEditor ? botao('+ Nova viagem', function () { abrirViagem(0, diaAberto()); }, 'leve') : null
     ]));
@@ -155,8 +157,9 @@
     var dia = d.dias.filter(function (x) { return x.d === iso; })[0] || diaVazio(iso);
     var vizinho = function (n) { return function () { abrirDiaDaConsulta(diaVizinho(iso, n)); }; };
     var seta = function (texto, n, rotulo) { var b = botao(texto, vizinho(n), 'leve'); b.setAttribute('aria-label', rotulo); b.setAttribute('data-foco', 'seta:' + n); return b; };
-    saida.appendChild(h('div', { 'class': 'acoes mb-3' }, [botao('‹ Calendário', function () { consulta.dia = ''; desenhar(); }, 'leve')]));
-    saida.appendChild(h('div', { 'class': 'cal-topo' }, [seta('‹', -1, 'Dia anterior'), h('h2', { id: 'tituloDoDia', tabindex: '-1', texto: diaComSemana(iso) + (iso === d.hoje ? ' · hoje' : '') }), seta('›', 1, 'Próximo dia')]));
+    var barraDoDia = h('div', { 'class': 'vp-barra-dia' }, [botao('‹ Calendário', function () { consulta.dia = ''; desenhar(); }, 'leve'),
+      h('div', { 'class': 'cal-topo' }, [seta('‹', -1, 'Dia anterior'), h('h2', { id: 'tituloDoDia', tabindex: '-1', texto: diaComSemana(iso) + (iso === d.hoje ? ' · hoje' : '') }), seta('›', 1, 'Próximo dia')])]);
+    saida.appendChild(barraDoDia);
     var passaram = frasesDoLimite(dia, d.limites);
     if (passaram.length) saida.appendChild(h('p', { 'class': 'nota aviso', role: 'alert', texto: 'Acima do limite de peso: ' + passaram.join(', ') + '.' }));
     if (!dia.pedidos) { saida.appendChild(h('p', { 'class': 'caixa meta', texto: 'Nenhum pedido neste dia.' })); return; }
@@ -165,7 +168,7 @@
       return h('div', { 'class': p[0] === 'A gerar' && p[1] ? 'falta' : '' }, [h('dt', { texto: p[0] }), h('dd', { 'class': 'num', texto: String(p[1]) })]);
     })));
 
-    saida.appendChild(h('div', { 'class': 'acoes mb-3 visao-do-dia', role: 'group', 'aria-label': 'Ver o dia como' }, [['quadro', 'Quadro'], ['lista', 'Lista']].map(function (x) {
+    barraDoDia.appendChild(h('div', { 'class': 'acoes visao-do-dia', role: 'group', 'aria-label': 'Ver o dia como' }, [['quadro', 'Quadro'], ['lista', 'Lista']].map(function (x) {
       var b = botao(x[1], function () { trocarVisao(x[0]); }, 'leve pequeno');
       b.setAttribute('aria-pressed', consulta.visao === x[0] ? 'true' : 'false'); b.setAttribute('data-foco', 'visao:' + x[0]);
       return b;

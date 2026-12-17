@@ -135,9 +135,11 @@
         gerarTodos = botao('Gerar manifesto (' + semCarro.length + ')', function () { gerarManifesto(semCarro); }, 'primario pequeno');
         gerarTodos.setAttribute('aria-label', 'Gerar manifesto de ' + quantidade(semCarro.length, 'pedido', 'pedidos') + ' para ' + (local || 'sem destino')); gerarTodos.setAttribute('data-foco', 'gerarNoLocal:' + local);
       }
+      var uso = limites[local] ? h('span', { 'class': 'uso-do-limite', 'aria-hidden': 'true' }, [h('i', { style: 'width:' + Math.min(100, Math.round(peso / limites[local] * 100)) + '%' })]) : null;
       saida.appendChild(h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
         h('div', { 'class': 'topo-do-local' }, [h('h3', { texto: local || 'Sem destino' }),
-          h('span', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), mais, gerarTodos]),
+          h('span', { 'class': 'num resumo-do-local', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), uso,
+          h('div', { 'class': 'acoes-do-local' }, [mais, gerarTodos])]),
         h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(achados[local], local, e[0], e[1]); }))
       ]));
     });
@@ -205,9 +207,9 @@
     var bot = c.situacao && !c.placa ? (SITUACOES_DA_SEPARACAO[c.situacao] || [c.situacao])[0] : '';
     var pesando = quadro.pesando === c.linha;
     var abrir = function (campo) { return function () { quadro.pesando = c.linha; redesenharQuadro(); var el = $('quadro').querySelector('.editar-peso [name="' + campo + '"]'); if (el) { el.focus(); el.select(); } }; };
-    var peso = h('button', { type: 'button', 'class': 'num peso-do-cartao', title: 'Editar o peso', 'aria-label': 'Editar o peso do pedido ' + numero, 'data-foco': 'quadroPeso:' + c.linha, texto: (c.peso > 0 ? kg(c.peso) : 'sem peso') + ' ✎' });
+    var peso = h('button', { type: 'button', 'class': 'num peso-do-cartao', title: 'Editar o peso', 'aria-label': 'Editar o peso do pedido ' + numero, 'data-foco': 'quadroPeso:' + c.linha, texto: c.peso > 0 ? kg(c.peso) : 'sem peso' });
     peso.addEventListener('click', abrir('peso'));
-    var destino = h('button', { type: 'button', 'class': 'destino-do-cartao', title: 'Editar o destino', 'aria-label': 'Editar o destino do pedido ' + numero, 'data-foco': 'quadroDestino:' + c.linha, texto: (c.local || 'sem destino') + ' ✎' });
+    var destino = h('button', { type: 'button', 'class': 'destino-do-cartao', title: 'Editar o destino', 'aria-label': 'Editar o destino do pedido ' + numero, 'data-foco': 'quadroDestino:' + c.linha, texto: c.local || 'sem destino' });
     destino.addEventListener('click', abrir('destino'));
     var editarPeso = null;
     if (pesando) {
@@ -231,9 +233,9 @@
       h('div', { 'class': 'linha-do-cartao' }, [h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero })]), c.pedido ? botaoCopiarPedido(c.pedido) : null, pesando ? null : peso]),
       pesando ? null : destino,
       editarPeso,
-      c.placa ? h('p', { 'class': 'meta', texto: 'Veículo ' + c.placa }) : null,
+      c.placa ? h('p', { 'class': 'veiculo-do-cartao', texto: 'Veículo ' + c.placa }) : null,
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
-      c.por ? h('p', { 'class': 'meta', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
+      c.por ? h('p', { 'class': 'meta movido-por', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
       gerar,
       h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), SESSAO.viagensEditor ? botaoDeEditar({ linha: c.linha, pedido: c.pedido }) : null, passo(1, 'Avançar ›')])
     ]);
