@@ -202,3 +202,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p125: no quadro do dia (Viagens), **qualquer conta** corrige o peso no cartão (✎) e usa **Gerar manifesto** nos marcados: escolhe o carro da casa (ou o motorista terceiro), os pedidos já vêm preenchidos no lançamento e, ao salvar, a Cronograma recebe a placa e a caixa "status".
 - p126: cada cartão sem veículo e cada destino do quadro têm o próprio botão **Gerar manifesto**; o cartão também corrige o **destino** (coluna Local), junto com o peso.
 - p127: visual novo da tela **Viagens** (classe `.vp`): cabeçalho compacto, escolhas em controle segmentado, calendário claro, quadro com colunas vazias estreitas e barra flutuante dos marcados.
+- p128: selects da tela **Viagens** com seta própria e lista aberta desenhada (em navegador sem suporte, a lista continua a do sistema).

@@ -739,6 +739,23 @@
   .lf .vp .quadro-barra .btn.primario:hover:not(:disabled) { background: var(--primaria-suave); }
   .lf .vp .quadro-barra select { color: var(--texto); }
 
+  /* selects: mesma altura e canto dos botões, seta própria; onde o navegador deixa, a lista aberta também é desenhada */
+  .lf .vp select { appearance: none; -webkit-appearance: none; min-height: 36px; padding: 0 38px 0 12px; border: 1px solid #C9CDD6; border-radius: 10px; background: var(--superficie) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%232A4063' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center; font-size: var(--fs-sm); font-weight: 600; color: var(--texto); box-shadow: 0 1px 2px rgba(16, 24, 40, .06); cursor: pointer; }
+  .lf .vp select:hover:not(:disabled) { border-color: var(--primaria); }
+  .lf .vp .campo select { height: var(--controle); font-size: var(--fs-base); font-weight: 500; }
+  .lf .vp .quadro-barra select { min-width: 190px; background-color: rgba(255, 255, 255, .1); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23FFFFFF' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); border-color: rgba(255, 255, 255, .16); color: #fff; }
+  .vp select option { color: var(--texto); background: var(--superficie); }
+  @supports (appearance: base-select) {
+    .lf .vp select, .lf .vp select::picker(select) { appearance: base-select; }
+    .lf .vp select { display: inline-flex; align-items: center; }
+    .lf .vp select::picker-icon { display: none; }
+    .lf .vp select::picker(select) { border: 1px solid rgba(16, 24, 40, .1); border-radius: 14px; padding: 6px; margin-block: 6px; max-height: min(320px, 50vh); overflow-y: auto; background: var(--superficie); box-shadow: 0 18px 48px -12px rgba(16, 24, 40, .35); }
+    .lf .vp select option { display: flex; align-items: center; gap: var(--e-2); min-height: 36px; padding: 0 var(--e-3); border-radius: 9px; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
+    .lf .vp select option:hover, .lf .vp select option:focus-visible { background: var(--primaria-suave); outline: 0; }
+    .lf .vp select option:checked { background: var(--primaria); color: var(--primaria-texto); font-weight: 600; }
+    .lf .vp select option::checkmark { order: 1; margin-left: auto; }
+  }
+
   /* lista do dia, consulta, limites e formulários */
   .vp .a-gerar-no-dia { border-left: 4px solid #D99A2B; }
   .vp .titulo-lista { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; color: var(--texto-3); margin: var(--e-5) 0 var(--e-2); }
@@ -762,7 +779,8 @@
     .vp .acoes-do-local { width: 100%; } .vp .acoes-do-local .btn { flex: 1; }
     .lf .vp .quadro-barra { width: calc(100vw - 16px); max-width: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px; bottom: calc(8px + var(--seguro-baixo)); }
     .vp .quadro-barra strong { grid-column: 1 / -1; font-size: var(--fs-sm); }
-    .lf .vp .quadro-barra .btn, .lf .vp .quadro-barra select { width: 100%; min-width: 0; min-height: 40px; height: 40px; padding: 0 6px; font-size: var(--fs-sm); }
+    .lf .vp .quadro-barra .btn, .lf .vp .quadro-barra select { width: 100%; min-width: 0; min-height: 40px; height: 40px; font-size: var(--fs-sm); }
+    .lf .vp .quadro-barra .btn { padding: 0 6px; }
   }
 
   @media (min-width: 600px) and (pointer: fine) {
