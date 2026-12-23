@@ -1703,6 +1703,30 @@ teste('viagens: o manifesto gerado põe a placa só nos pedidos que foram nele',
   assert.match(j(amb.ctx.viagensMarcarGeradas_(viagem, 'ZZZ-0000', [cartoes[0].pedido], 'a@soreparos.com.br'))[0], /não está na lista/);
 });
 
+teste('viagens: pedido gerado sai do veículo ou é excluído por qualquer conta; sem veículo nada disso vale', () => {
+  const amb = criarAmbiente({ abas: [cronograma()] });
+  const cartoes = () => j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes;
+  const gerado = cartoes().find((c) => c.placa), aberto = cartoes().find((c) => !c.placa);
+  const envio = (c, acao) => ({ data: '2026-11-03', linha: c.linha, pedido: c.pedido, local: c.local, placa: c.placa, acao });
+  assert.strictEqual(j(amb.ctx.lancViagensRemover(envio(aberto, 'excluir'))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensRemover(envio(Object.assign({}, gerado, { local: 'OUTRO' }), 'veiculo'))).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensFormulario(aberto.linha)).ok, false);
+  assert.strictEqual(j(amb.ctx.lancViagensFormulario(gerado.linha)).ok, true);
+  const total = cartoes().length;
+  assert.strictEqual(j(amb.ctx.lancViagensRemover(envio(gerado, 'veiculo'))).ok, true);
+  const solto = cartoes().find((c) => c.linha === gerado.linha);
+  assert.strictEqual(solto.placa, '');
+  assert.strictEqual(cartoes().length, total);
+});
+
+teste('viagens: excluir um pedido gerado esvazia a linha', () => {
+  const amb = criarAmbiente({ abas: [cronograma()] });
+  const cartoes = () => j(amb.ctx.lancViagensQuadro('2026-11-03')).cartoes;
+  const c = cartoes().find((x) => x.placa), total = cartoes().length;
+  assert.strictEqual(j(amb.ctx.lancViagensRemover({ data: '2026-11-03', linha: c.linha, pedido: c.pedido, local: c.local, placa: c.placa, acao: 'excluir' })).ok, true);
+  assert.strictEqual(cartoes().length, total - 1);
+});
+
 teste('quadro: qualquer conta move o cartão, o veículo tira do quadro e a planilha mudada não move nada', () => {
   const aba = cronograma(), amb = criarAmbiente({ abas: [aba] });
   const ler = () => j(amb.ctx.lancViagensQuadro('2026-11-03'));

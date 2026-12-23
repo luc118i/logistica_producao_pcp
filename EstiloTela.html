@@ -731,6 +731,10 @@
   .lf .vp .cartao-quadro .passos .btn { border: 0; background: transparent; box-shadow: none; color: var(--primaria); }
   .lf .vp .cartao-quadro .passos .btn:hover:not(:disabled) { background: var(--primaria-suave); }
 
+  .vp .desfazer-do-cartao { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--e-2); margin-top: var(--e-3); }
+  .lf .vp .desfazer-do-cartao .excluir-do-cartao { color: var(--erro); }
+  .lf .vp .desfazer-do-cartao .btn.armado { background: var(--erro); border-color: var(--erro); color: #fff; }
+
   /* os marcados: barra flutuante no pé da tela */
   .lf .vp .quadro-barra { position: fixed; left: 50%; bottom: calc(16px + var(--seguro-baixo)); top: auto; transform: translateX(-50%); z-index: 15; width: max-content; max-width: calc(100vw - 24px); justify-content: center; margin: 0; padding: 10px 14px; border: 0; border-radius: 16px; background: rgba(22, 34, 56, .96); color: #fff; box-shadow: 0 18px 48px -12px rgba(10, 18, 32, .55); }
   .lf .vp .quadro-barra .btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .16); color: #fff; }

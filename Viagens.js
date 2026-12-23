@@ -291,12 +291,16 @@ function viagensRegistro_(a, linha) {
 }
 var VIAGENS_CAMPOS = ['data', 'pedido', 'peso', 'placa', 'local', 'obs', 'retorno', 'frete'];
 
+var VIAGENS_SO_LOGISTICA = 'A sua conta só consulta este pedido: sem veículo, cadastrar e editar é com a Logística.';
+
 /** O que o formulário precisa: as listas e, na edição, a linha como está agora. @param linha 0 = viagem nova */
 function lancViagensFormulario(linha) {
   return api_('lancViagensFormulario', function () {
-    viagensExigirEditor_();
-    var a = viagensAbrir_(), n = Number(linha) || 0, linhas = viagensTodas_(a);
+    var usuario = lancExigirUsuario_(), a = viagensAbrir_(), n = Number(linha) || 0, linhas = viagensTodas_(a);
+    if (!n) viagensExigirEditor_();
     if (n && !linhas.some(function (l) { return l.linha === n; })) return { ok: false, problemas: ['A linha ' + n + ' não existe mais na planilha. Consulte de novo.'] };
+    // pedido já gerado qualquer conta da empresa corrige
+    if (n && !viagensPodeEditar_(usuario) && !linhas.some(function (l) { return l.linha === n && l.placa; })) return { ok: false, problemas: [VIAGENS_SO_LOGISTICA] };
     return { ok: true, veiculos: viagensListaDeVeiculos_(), locais: viagensLocaisComuns_(linhas), registro: n ? viagensRegistro_(a, n) : null };
   });
 }
@@ -308,7 +312,7 @@ function lancViagensFormulario(linha) {
  */
 function lancViagensEditar(envio) {
   return api_('lancViagensEditar', function () {
-    var usuario = viagensExigirEditor_(), R = regrasLancamento_(), e = envio || {}, n = Number(e.linha), antes = e.antes || {}, novo = Object.assign({}, e.novo);
+    var usuario = lancExigirUsuario_(), R = regrasLancamento_(), e = envio || {}, n = Number(e.linha), antes = e.antes || {}, novo = Object.assign({}, e.novo);
     var mudou = VIAGENS_CAMPOS.filter(function (c) { return novo[c] !== undefined && novo[c] !== antes[c]; }), problemas = [];
     var tem = function (c) { return mudou.indexOf(c) >= 0; };
     if (!mudou.length) return { ok: false, problemas: ['Nada foi alterado.'] };
@@ -324,6 +328,7 @@ function lancViagensEditar(envio) {
       var a = viagensAbrir_(), linhas = viagensTodas_(a);
       if (!linhas.some(function (l) { return l.linha === n; })) return { ok: false, problemas: ['A linha ' + n + ' não existe mais na planilha. Consulte de novo.'] };
       var agora = viagensRegistro_(a, n);
+      if (!viagensPodeEditar_(usuario) && !agora.placa) return { ok: false, problemas: [VIAGENS_SO_LOGISTICA] };
       if (mudou.every(function (c) { return agora[c] === novo[c]; })) return { ok: true, repetido: true, linha: n };
       if (VIAGENS_CAMPOS.some(function (c) { return agora[c] !== antes[c]; })) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. Nada foi alterado: abra a edição de novo.'] };
       var colunas = { data: a.col.data, pedido: a.col.pedido, peso: a.col.peso, placa: a.col.placa, local: a.col.local, obs: a.col.obs, retorno: a.col.retorno, frete: a.col.frete };
@@ -382,6 +387,38 @@ function lancViagensPeso(envio) {
       if (!l.pedido) quadroTrocarChave_(data, quadroChave_(l), quadroChave_({ pedido: '', linha: n, peso: novoPeso, local: novoLocal }));
       SpreadsheetApp.flush();
       registrarLog_('VIAGEM corrigida', usuario, 'linha ' + n + ', pedido ' + (l.pedido || 'sem número') + ': ' + mudou.join('; '));
+      return { ok: true };
+    });
+  });
+}
+
+/**
+ * Desfaz um pedido gerado pelo quadro, por qualquer conta da empresa. 'veiculo' limpa a placa e a caixa "status", e o
+ * pedido volta a ser gerado; 'excluir' esvazia a linha da Cronograma. O manifesto já lançado não muda.
+ * @param envio {data, linha, pedido, local, placa: o que a tela mostrou, acao: 'veiculo' | 'excluir'}
+ */
+function lancViagensRemover(envio) {
+  return api_('lancViagensRemover', function () {
+    var usuario = lancExigirUsuario_(), e = envio || {}, data = viagensDataValida_(e.data), n = Number(e.linha);
+    if (!data) throw new Error('Data inválida.');
+    if (e.acao !== 'veiculo' && e.acao !== 'excluir') throw new Error('Ação inválida.');
+    return lancComTrava_(function () {
+      var a = viagensAbrir_(), l = viagensTodas_(a).filter(function (x) { return x.linha === n; })[0];
+      var mesmo = !!l && l.data === data && l.pedido.replace(/[.\s]/g, '') === String(e.pedido || '').replace(/[.\s]/g, '') &&
+        l.local === String(e.local || '') && !!l.placa && placaChave(l.placa) === placaChave(e.placa);
+      if (!mesmo) return { ok: false, problemas: ['A planilha mudou na linha ' + n + '. Nada foi alterado: atualize o quadro.'] };
+      var antes = viagensRegistro_(a, n);
+      var escrever = function (col, v) { if (col >= 0) a.sh.getRange(n, col + 1).setValue(v); };
+      escrever(a.col.placa, '');
+      escrever(a.col.entregue, false);
+      if (e.acao === 'excluir') {
+        [a.col.data, a.col.pedido, a.col.peso, a.col.local, a.col.obs, a.col.frete].forEach(function (c) { escrever(c, ''); });
+        escrever(a.col.retorno, false);
+      }
+      SpreadsheetApp.flush();
+      // o log guarda a linha inteira: é por ele que se refaz um pedido excluído por engano
+      registrarLog_(e.acao === 'excluir' ? 'VIAGEM excluída' : 'VIAGEM sem veículo', usuario,
+        'linha ' + n + ': ' + VIAGENS_CAMPOS.map(function (c) { return c + ' "' + antes[c] + '"'; }).join('; '));
       return { ok: true };
     });
   });

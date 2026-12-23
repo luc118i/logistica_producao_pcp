@@ -204,3 +204,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p127: visual novo da tela **Viagens** (classe `.vp`): cabeçalho compacto, escolhas em controle segmentado, calendário claro, quadro com colunas vazias estreitas e barra flutuante dos marcados.
 - p128: selects da tela **Viagens** com seta própria e lista aberta desenhada (em navegador sem suporte, a lista continua a do sistema).
 - p129: pedido já enviado ganhou o motivo **Retorno de manifesto**, com a lista do motivo do retorno (`MOTIVOS_RETORNO` em LancamentoRegras.js); "Outro" pede uma frase.
+- p130: no quadro de **Viagens**, o pedido **Gerado** pode ser editado, tirado do veículo ou excluído do dia por qualquer conta da empresa (`lancViagensRemover`); a linha antiga fica no log. O manifesto lançado não muda.

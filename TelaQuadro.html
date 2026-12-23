@@ -1,6 +1,6 @@
 <script>
   // ── O dia em quadro: os pedidos por etapa, até o registro do veículo (dentro do dia aberto no calendário) ──
-  var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0, busca: '', pesando: null };
+  var quadro = { data: '', dados: null, lendo: false, erro: '', aviso: null, marcados: {}, gravando: false, veiculo: '', vez: 0, busca: '', pesando: null, confirmar: '' };
   var ETAPAS_DO_QUADRO = [
     ['falta', 'Falta jogar na separação'], ['separacao', 'Em separação'], ['conferencia', 'Aguardando conferência'],
     ['pronto', 'Pronto para gerar'], ['gerado', 'Gerado']
@@ -10,7 +10,7 @@
   function carregarQuadro(data) {
     var vez = ++quadro.vez, outra = !!data && data !== quadro.data;
     quadro.data = data || quadro.data || hojeISO();
-    if (outra) { quadro.marcados = {}; quadro.aviso = null; quadro.pesando = null; }
+    if (outra) { quadro.marcados = {}; quadro.aviso = null; quadro.pesando = null; quadro.confirmar = ''; }
     quadro.lendo = true; quadro.erro = '';
     redesenharQuadro();
     servidor('lancViagensQuadro', [quadro.data]).then(function (r) {
@@ -64,6 +64,20 @@
     var problema = gerarDaViagem(quadro.data, cartoes);
     if (problema) { quadro.aviso = { tom: 'erro', texto: problema }; redesenharQuadro(); return; }
     quadro.marcados = {};
+  }
+  /** Dois toques: o primeiro só arma o botão. */
+  function botaoDeDesfazer(c, acao, texto, numero) {
+    var chave = acao + ':' + c.linha, armado = quadro.confirmar === chave;
+    var b = botao(armado ? 'Confirmar?' : texto, function () {
+      if (!armado) { quadro.confirmar = chave; redesenharQuadro(); return; }
+      quadro.confirmar = '';
+      gravarNoQuadro('lancViagensRemover', { data: quadro.data, linha: c.linha, pedido: c.pedido, local: c.local, placa: c.placa, acao: acao }, function () {
+        return acao === 'excluir' ? 'Pedido ' + numero + ' excluído do dia.' : 'Pedido ' + numero + ' saiu do veículo ' + c.placa + '.';
+      });
+    }, 'pequeno ' + (armado ? 'armado' : 'leve') + (acao === 'excluir' ? ' excluir-do-cartao' : ''));
+    b.setAttribute('aria-label', (armado ? 'Confirmar: ' : '') + texto + ', pedido ' + numero);
+    b.setAttribute('data-foco', 'quadroDesfazer:' + chave);
+    return b;
   }
   function registrarVeiculo(cartoes) {
     if (!quadro.veiculo) { quadro.aviso = { tom: 'erro', texto: 'Escolha o veículo em que a viagem foi gerada.' }; redesenharQuadro(); return; }
@@ -237,7 +251,8 @@
       bot ? h('p', { 'class': 'marca-bot', texto: bot }) : null,
       c.por ? h('p', { 'class': 'meta movido-por', texto: 'Movido por ' + c.por.split('@')[0] + ' · ' + c.em }) : null,
       gerar,
-      h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), SESSAO.viagensEditor ? botaoDeEditar({ linha: c.linha, pedido: c.pedido }) : null, passo(1, 'Avançar ›')])
+      c.placa ? h('div', { 'class': 'desfazer-do-cartao' }, [botaoDeDesfazer(c, 'veiculo', 'Tirar do veículo', numero), botaoDeDesfazer(c, 'excluir', 'Excluir', numero)]) : null,
+      h('div', { 'class': 'passos' }, [passo(-1, '‹ Voltar'), SESSAO.viagensEditor || c.placa ? botaoDeEditar({ linha: c.linha, pedido: c.pedido }) : null, passo(1, 'Avançar ›')])
     ]);
     cartao.addEventListener('dragstart', function (ev) { ev.dataTransfer.setData('text/plain', String(c.linha)); });
     return cartao;
