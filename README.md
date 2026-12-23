@@ -206,4 +206,5 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p129: pedido já enviado ganhou o motivo **Retorno de manifesto**, com a lista do motivo do retorno (`MOTIVOS_RETORNO` em LancamentoRegras.js); "Outro" pede uma frase.
 - p130: no quadro de **Viagens**, o pedido **Gerado** pode ser editado, tirado do veículo ou excluído do dia por qualquer conta da empresa (`lancViagensRemover`); a linha antiga fica no log. O manifesto lançado não muda.
 
+- p132: motivo de retorno **Erro na separação**; em Editar lançado, buscar um manifesto que só está na planilha avisa que ele não foi lançado por esta tela; o envio anterior sem valor não mostra mais "R$ NaN".
 - p131: na etapa do manifesto, um **guia lateral** lista os pedidos e abre um de cada vez; o rodapé mostra o nome e a placa do terceiro; digitar um manifesto já lançado oferece **editá-lo**.

@@ -382,10 +382,17 @@
       caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: carregando ? 'Buscando os manifestos de ' + dataBR(dataRota) + '…'
         : doTopo.length + (doTopo.length === 1 ? ' manifesto' : ' manifestos') + ' em ' + dataBR(dataRota) + (q ? ' com essa busca' : '') +
           (excluidosDoTopo ? ' (' + quantidade(excluidosDoTopo, 'excluído', 'excluídos') + ')' : '') + '.' }));
-      if (!doTopo.length && !carregando) {
+      // número completo: a busca também pergunta pela frota e pela planilha, de qualquer data
+      var numeroBuscado = /^\d+$/.test(q) && q.length === R.DIGITOS.manifesto ? q : '';
+      // está na planilha e em nenhum lançamento desta tela: foi digitado à mão, e não há o que editar aqui
+      var soNaPlanilha = !!numeroBuscado && buscaFrota.q === numeroBuscado && !!buscaFrota.naPlanilha && !combinam.length;
+      if (soNaPlanilha) {
+        caixa.appendChild(h('div', { 'class': 'nota aviso', role: 'status', 'data-so-planilha': numeroBuscado }, [icone('alerta'),
+          'O manifesto ' + milhar(Number(numeroBuscado)) + ' está na planilha, mas não foi lançado por esta tela. Para alterar, edite direto na planilha, na aba ENTREGA & TONELADA 2.']));
+      } else if (!doTopo.length && !carregando) {
         caixa.appendChild(h('div', { 'class': 'caixa', texto: q ? 'Nada com essa busca em ' + dataBR(dataRota) + '.' : 'Nenhum manifesto lançado para ' + dataBR(dataRota) + '. Para ver outro dia, troque a data no topo.' }));
       }
-      if (q.length >= 3 && estado.todasAsDatas !== q) {
+      if (q.length >= 3 && estado.todasAsDatas !== q && !soNaPlanilha) {
         var procurar = botao('Procurar em outras datas', function () {
           procurar.disabled = true; procurar.textContent = 'Procurando…';
           servidor('lancBuscar', [q]).then(function (l) {
@@ -396,14 +403,14 @@
         }, 'leve');
         caixa.appendChild(procurar);
       }
-      if (!!q && estado.todasAsDatas === q && !foraDaData.length) caixa.appendChild(h('p', { 'class': 'meta', texto: 'Nada com essa busca em outras datas.' }));
-      // número de manifesto completo: procura também nas entregas da frota, de qualquer data
-      var numeroBuscado = /^\d+$/.test(q) && q.length === R.DIGITOS.manifesto ? q : '';
+      if (!!q && estado.todasAsDatas === q && !foraDaData.length && !soNaPlanilha) caixa.appendChild(h('p', { 'class': 'meta', texto: 'Nada com essa busca em outras datas.' }));
       if (numeroBuscado && buscaFrota.q !== numeroBuscado) {
         buscaFrota = { q: numeroBuscado, status: 'carregando', lista: [] };
         var desta = buscaFrota;
         servidor('lancBuscarFrota', [numeroBuscado]).then(function (l) { desta.status = 'ok'; desta.lista = l; if (buscaFrota === desta && naListaDeLancados()) filtrar(); })
           .catch(function () { desta.status = 'falhou'; });
+        servidor('lancHistorico', [[], Number(numeroBuscado)]).then(function (x) { desta.naPlanilha = x.naPlanilha; if (x.naPlanilha && buscaFrota === desta && naListaDeLancados()) filtrar(); })
+          .catch(function () { /* sem a resposta, fica o "Nada com essa busca" */ });
       }
       if (numeroBuscado && buscaFrota.q === numeroBuscado) buscaFrota.lista.forEach(function (f) {
         caixa.appendChild(h('section', { 'class': 'caixa', 'data-frota': f.manifesto }, [

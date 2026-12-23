@@ -285,7 +285,7 @@ function criarRegrasLancamento_(config) {
 
   var MOTIVO_RETIRADA = 'Pedido removido do manifesto antigo';
   var CATEGORIA_RETORNO = 'Retorno de manifesto';
-  var MOTIVOS_RETORNO = ['Cliente ausente', 'Cliente recusou', 'Endereço errado ou não encontrado', 'Pedido errado ou incompleto', 'Avaria', 'Falta de tempo na rota', 'Veículo com problema'];
+  var MOTIVOS_RETORNO = ['Cliente ausente', 'Cliente recusou', 'Endereço errado ou não encontrado', 'Pedido errado ou incompleto', 'Erro na separação', 'Avaria', 'Falta de tempo na rota', 'Veículo com problema'];
   /** Envio registrado pela própria tela (o digitado à mão não tem valor; o deste lançamento não é "outro manifesto"). */
   function daTela(x) { return !x.cancelado && !x.nesteLancamento && x.ordem > 0; }
   /** O manifesto de onde o pedido ainda pode sair: o mais recente em que ele continua. 0 = nenhum. */

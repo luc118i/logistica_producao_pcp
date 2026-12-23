@@ -530,7 +530,7 @@
         envios.textContent = '';
         a.anteriores.forEach(function (x) {
           var oQue = x.cancelado ? 'Manifesto excluído' : x.saiu ? 'Saiu em uma edição'
-            : (x.nesteLancamento ? 'Já está neste mesmo lançamento' : 'Enviado') + (x.valor === null ? '' : ' · ' + R.moeda(x.valor));
+            : (x.nesteLancamento ? 'Já está neste mesmo lançamento' : 'Enviado') + (Number.isFinite(x.valor) ? ' · ' + R.moeda(x.valor) : '');   // sem valor gravado, não mostra "R$ NaN"
           envios.appendChild(h('li', {}, [
             h('b', { 'class': 'num', texto: (x.nesteLancamento && !x.cancelado && !x.saiu ? '' : x.data + ' · ') + 'manifesto ' + milhar(x.manifesto) }),
             h('span', { texto: oQue })
