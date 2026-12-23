@@ -31,13 +31,26 @@
     // diz o que falta: há pendência sem campo na tela ("Nada foi alterado") e de outra etapa, e só o número parecia defeito
     if (pend.length) $('pendencias').textContent = (pend.length === 1 ? 'Falta 1 item: ' + frase(pend[0].texto) : 'Faltam ' + pend.length + ' itens. Primeiro: ' + frase(pend[0].texto)) + ' Ver o que falta.';
     $('totalRotulo').textContent = ehFrota() ? 'Peso total' : estado.passo === 4 ? 'Frete da entrega' : estado.passo === 3 ? 'Soma dos pedidos' : '';
+    mostrarQuemNoRodape(c);
     var total = estado.passo === 4 ? c.frete : c.soma;
     $('totalValor').textContent = ehFrota() ? kg(c.peso || 0) : estado.passo === 2 ? '' : total === null ? '—' : R.moeda(total);
     if (pend.length) $('avancar').setAttribute('aria-describedby', 'pendencias'); else $('avancar').removeAttribute('aria-describedby');
   }
 
+  /** De quem é o manifesto, sempre à vista: ao rolar a página, o nome lá de cima some. */
+  function mostrarQuemNoRodape(c) {
+    var m = estado.motorista, numero = c.manifesto.numero;
+    $('quemRotulo').textContent = (estado.edicao ? 'Editando manifesto' : 'Manifesto') + (numero ? ' ' + milhar(numero) : '');
+    $('quemNome').textContent = !m ? '' : [m.nome, m.placa].filter(Boolean).join(' · ');
+  }
+
   function mostrarPendencia() {
-    estado.tentou = true; atualizar();
+    estado.tentou = true;
+    if (estado.passo === 3) {   // o campo que falta pode estar num pedido fechado: abre esse pedido
+      var ruim = calcular().avaliados.filter(function (a) { return a.problemas.length; })[0];
+      if (ruim) estado.pedidoAberto = ruim.item.pedido;
+    }
+    atualizar();
     var alvo = [].filter.call($('conteudo').querySelectorAll('[aria-invalid="true"], [role="alert"]'), function (e) { return e.offsetParent !== null; })[0];
     if (alvo) { alvo.scrollIntoView({ block: 'center' }); if (alvo.focus) alvo.focus({ preventScroll: true }); }
   }
@@ -57,6 +70,7 @@
     if (!naViagens()) mostrarModalDoPedido();
     document.body.classList.toggle('com-rodape', estado.passo > 1);
     document.body.classList.toggle('larga', naTelaDaFila() || naListaDeLancados() || naProgramacao() || naViagens() || (estado.passo === 1 && estado.aba === 'relatorio' && !rascunhoPendente));
+    document.body.classList.toggle('com-guia', estado.passo === 3);
     if (estado.passo === 1) { passo1(m); atualizar(); return; }
     var c = calcular();
     if (estado.passo === 2) passo2(m);

@@ -115,6 +115,10 @@
   .lf-rod-int { max-width: var(--largura-form); margin: 0 auto; }
   .lf-rod-linha { display: flex; gap: var(--e-3); align-items: center; justify-content: space-between; }
   .total strong { font-size: var(--fs-lg); display: block; }
+  .rod-quem { flex: 1 1 0; min-width: 0; text-align: center; }
+  .rod-quem .meta, .rod-quem strong { display: block; margin: 0; overflow-wrap: anywhere; }
+  /* no celular o nome ganha uma linha só dele, acima do total e dos botões */
+  @media (max-width: 599px) { .lf-rod-linha { flex-wrap: wrap; row-gap: var(--e-1); } .rod-quem { order: -1; flex-basis: 100%; text-align: left; } .rod-quem .meta { font-size: var(--fs-xs); } }
   .pendencias { display: block; width: 100%; text-align: left; border: 0; cursor: pointer; margin: 0 0 var(--e-2); padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--erro-fundo); color: var(--erro); font-size: var(--fs-sm); }
   .acoes { display: flex; gap: var(--e-2); }
   .lf dl { display: grid; grid-template-columns: 1fr auto; gap: var(--e-1) var(--e-3); margin: var(--e-2) 0 0; }
@@ -153,6 +157,32 @@
   .linha { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-1) var(--e-3); flex-wrap: wrap; }
   .barra { height: 8px; border-radius: var(--r-pilula); background: var(--superficie-afundada); margin: 6px 0; overflow: hidden; }
   .barra span { display: block; height: 100%; border-radius: var(--r-pilula); background: var(--primaria); }
+  /* etapa do manifesto: guia dos pedidos ao lado do formulário */
+  .manifesto-colunas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-3); align-items: start; }
+  .lf .guia-pedidos { margin: 0; padding: var(--e-3); }
+  .guia-pedidos ul { list-style: none; margin: 0 0 var(--e-2); padding: 0; display: grid; gap: var(--e-1); }
+  .lf .item-guia { display: grid; width: 100%; text-align: left; gap: 2px; padding: var(--e-2); border: 1px solid var(--borda); border-left: 4px solid var(--borda-forte); border-radius: var(--r-sm); background: var(--superficie); color: var(--texto); font: inherit; cursor: pointer; }
+  .lf .item-guia:hover { border-color: var(--primaria); }
+  .lf .item-guia[aria-current] { border-color: var(--primaria); background: var(--primaria-suave); }
+  .lf .item-guia.pendente { border-left-color: var(--erro); }
+  .item-guia .meta { margin: 0; }
+  .item-guia .situacao { font-size: var(--fs-xs); font-weight: 600; color: var(--aviso); }
+  .lf .guia-pedidos .btn { width: 100%; justify-content: center; margin-top: var(--e-1); }
+  /* sem o texto de ajuda e com o título menor, o formulário aparece sem rolar */
+  body.com-guia .lf .ajuda { display: none; }
+  body.com-guia .lf h1 { font-size: var(--fs-lg); margin-bottom: var(--e-1); }
+  body.com-guia .passos { margin-bottom: var(--e-3); }
+  /* no celular os pedidos viram uma faixa que rola para o lado, para o formulário continuar à vista */
+  @media (max-width: 759px) {
+    .guia-pedidos ul { display: flex; overflow-x: auto; margin-bottom: 0; padding-bottom: var(--e-1); }
+    .guia-pedidos li { flex: 0 0 auto; max-width: 75%; }
+    .guia-pedidos h2, .lf .guia-pedidos .btn { display: none; }
+  }
+  @media (min-width: 760px) {
+    body.com-guia .lf, body.com-guia .lf-rod-int { max-width: 1040px; }
+    .manifesto-colunas { grid-template-columns: 240px minmax(0, 1fr); }
+    .lf .guia-pedidos { position: sticky; top: 116px; max-height: calc(100vh - 260px); overflow-y: auto; }
+  }
   .lf h2.titulo-lista { margin: var(--e-5) 0 var(--e-2); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .marca-mudanca.contorno { background: transparent; border: 1px solid var(--borda-forte); color: var(--texto-2); }

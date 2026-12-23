@@ -141,6 +141,7 @@
     }
     var item = { pedido: v.pedido, peso: v.peso, junto: junto(estado.novo.junto), tipoManual: null, custoManual: null, obs: '', categoria: '', solicitante: '', repeticaoCategoria: '', repeticaoTexto: '', retirarErro: '' };
     estado.itens.push(item);
+    estado.pedidoAberto = item.pedido;
     if (item.junto) voltarAoTipoDaTabela(item);   // o peso somado é que decide Entrega ou Tonelada
     estado.novo = { pedido: '', peso: '' };
     estado.tentou = false;
@@ -211,6 +212,8 @@
       h('div', { 'class': 'topo' }, [h('h2', { texto: 'Pedido ' + milhar(i.pedido) }), h('span', { 'class': 'meta', texto: kg(i.peso) }),
         botao('Remover', function () {
           estado.itens.splice(n, 1);
+          var vizinho = estado.itens[n] || estado.itens[n - 1];
+          estado.pedidoAberto = vizinho ? vizinho.pedido : 0;
           estado.itens.forEach(function (o) { if (Number(o.junto) === Number(i.pedido)) o.junto = ''; });   // quem ia junto com ele volta a ser entrega separada
           freteSegueSoma(); desenhar();
         })]),
@@ -255,6 +258,102 @@
     return l;
   }
 
+  // ── o número digitado já foi lançado: oferece abrir esse manifesto para edição ──
+  function registroLancado(n) { return dados.lancamentos.filter(function (r) { return r.numero === n; })[0] || null; }
+  function motivoSemEdicao(r) {
+    if (fila.some(function (t) { return t.numero === r.numero && t.status !== 'salvo'; })) return 'Há uma alteração dele que ainda não foi salva. Resolva no aviso no topo da tela.';
+    if (r.cancelado) return 'Ele foi excluído, e o número não pode ser usado de novo.';
+    if (r.semLinhas) return 'As linhas dele foram apagadas direto na planilha. Resolva em Editar lançado.';
+    return r.bloqueio || R.bloqueioDeEdicao(r) || '';
+  }
+  /** Busca o registro de novo antes de abrir: a cópia guardada no navegador pode estar velha. */
+  function abrirLancado(n, b, recado) {
+    var daqui = estado;
+    b.disabled = true; b.textContent = 'Abrindo…'; recado.hidden = true;
+    var falhou = function (texto) { b.disabled = false; b.textContent = 'Sim, editar'; recado.hidden = false; recado.textContent = texto; };
+    servidor('lancBuscar', [String(n)]).then(function (l) {
+      // a pessoa saiu, ou trocou o número, enquanto a busca corria
+      if (estado !== daqui || estado.passo !== 3 || Number(soDigitos(String(estado.manifesto.numero))) !== n) return;
+      var r = l.filter(function (x) { return x.numero === n; })[0];
+      if (!r) { falhou('Não encontrei esse manifesto. Procure em Editar lançado.'); return; }
+      guardarRegistro(r);
+      var motivo = motivoSemEdicao(r);
+      if (motivo) { falhou(motivo); return; }
+      editar(r);
+    }).catch(function (e) { falhou('Não consegui abrir. ' + frase(e.message)); });
+  }
+  function mostrarJaLancado() {
+    var caixa = $('jaLancado');
+    if (!caixa) return;
+    var n = Number(soDigitos(String(estado.manifesto.numero))), conferido = numerosConferidos[n];
+    var existe = String(n).length === R.DIGITOS.manifesto && (!!registroLancado(n) || !!(conferido && conferido.noApp));
+    var reg = existe ? registroLancado(n) : null, motivo = reg ? motivoSemEdicao(reg) : '';
+    var chave = existe ? n + '|' + motivo + '|' + estado.itens.length : '';
+    if (caixa.getAttribute('data-chave-numero') === chave) return;   // montar de novo tiraria o foco do botão
+    caixa.setAttribute('data-chave-numero', chave);
+    caixa.textContent = '';
+    caixa.hidden = !existe;
+    if (!existe) return;
+    var titulo = h('strong', {}, [icone('alerta'), 'O manifesto ' + milhar(n) + ' já foi lançado']);
+    var outro = botao('Não, corrigir o número', function () {
+      var el = $('caixaManifesto').querySelector('[data-campo="manifesto"]');
+      estado.manifesto.numero = el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus();
+    }, 'leve pequeno');
+    if (motivo) { juntar(caixa, [titulo, h('p', { texto: motivo }), h('div', { 'class': 'acoes' }, [outro])]); return; }
+    var recado = h('p', { role: 'alert', hidden: '' });
+    var sim = botao('Sim, editar', function () { abrirLancado(n, sim, recado); }, 'primario pequeno');
+    var perde = estado.itens.length;
+    juntar(caixa, [titulo,
+      h('p', { texto: 'Deseja editar esse manifesto?' + (perde ? ' ' + quantidade(perde, 'pedido digitado aqui não vai', 'pedidos digitados aqui não vão') + ' junto.' : '') }),
+      h('div', { 'class': 'acoes quebra' }, [sim, outro]), recado]);
+  }
+
+  // ── guia lateral: a lista dos pedidos; só o escolhido fica aberto ao lado ──
+  /** O escolhido; se ele saiu (ou ainda não há escolha), o último adicionado. */
+  function pedidoAberto() {
+    if (jaNoManifesto(estado.pedidoAberto)) return Number(estado.pedidoAberto);
+    var ultimo = estado.itens[estado.itens.length - 1];
+    return ultimo ? Number(ultimo.pedido) : 0;
+  }
+  function abrirPedido(pedido) {
+    estado.pedidoAberto = pedido; atualizar();
+    var cartao = document.querySelector('[data-item]:not([hidden])');
+    if (cartao) cartao.scrollIntoView({ block: 'nearest' });
+  }
+  function montarGuia(c) {
+    var guia = $('guiaPedidos');
+    if (!guia) return;
+    var aberto = pedidoAberto();
+    var linhas = c.avaliados.map(function (a) {
+      var i = a.item, pendente = a.problemas.length > 0;
+      return { pedido: Number(i.pedido), titulo: milhar(i.pedido),
+        resumo: kg(i.peso) + (ehFrota() ? '' : ' · ' + (a.juntoCom ? 'junto com ' + milhar(a.juntoCom) : a.valor === null ? 'sem valor' : R.moeda(a.valor))),
+        situacao: pendente ? (a.repetido ? 'Já enviado: informe o motivo' : 'Falta completar') : a.repetido ? 'Reenvio justificado' : '', pendente: pendente };
+    });
+    var peso = R.arred(estado.itens.reduce(function (s, i) { return s + i.peso; }, 0));
+    var totais = quantidade(linhas.length, 'pedido', 'pedidos') + ' · ' + kg(peso) + (ehFrota() ? '' : ' · ' + R.moeda(c.soma));
+    var chave = JSON.stringify([aberto, totais, linhas]);
+    // montar de novo sem mudança tiraria o botão de baixo do clique (o campo que perde o foco chama esta função)
+    if (guia.getAttribute('data-chave-guia') === chave) return;
+    guia.setAttribute('data-chave-guia', chave);
+    mantendoFoco([guia], function () {
+      guia.textContent = '';
+      juntar(guia, [h('h2', { texto: 'Pedidos' }), h('p', { 'class': 'meta', texto: linhas.length ? totais : 'Nenhum pedido adicionado ainda.' })]);
+      if (linhas.length) guia.appendChild(h('ul', {}, linhas.map(function (l) {
+        return h('li', {}, h('button', { type: 'button', 'class': 'item-guia' + (l.pendente ? ' pendente' : ''), 'aria-current': l.pedido === aberto ? 'true' : null,
+          'data-foco': 'guia:' + l.pedido, onclick: function () { abrirPedido(l.pedido); } }, [
+          h('b', { 'class': 'num', texto: l.titulo }), h('span', { 'class': 'meta', texto: l.resumo }),
+          l.situacao ? h('span', { 'class': 'situacao', texto: l.situacao }) : null
+        ]));
+      })));
+      guia.appendChild(botao('+ Adicionar pedido', function () {
+        var el = $('novoPedido').querySelector('input');
+        el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+      }, 'leve pequeno'));
+      if ($('caixaProgramacao')) guia.appendChild(botao('Ir para Programação', function () { $('caixaProgramacao').scrollIntoView({ block: 'start' }); }, 'leve pequeno'));
+    });
+  }
+
   function passo3(m, c) {
     var ed = estado.edicao;
     juntar(m, cabecalho(ed ? 'Editar manifesto ' + milhar(ed.registro.numero) : ehFrota() ? 'Adicione a entrega da frota' : 'Adicione o manifesto',
@@ -262,12 +361,16 @@
     m.appendChild(h('div', { 'class': 'linha-motorista' }, [h('p', { 'class': 'meta', texto: dadosMotorista() }),
       ed ? h('div', { 'class': 'acoes mb-3' }, [botao('Trocar motorista', function () { ir(1); }), botao('Sair sem salvar', sairDaEdicao)]) : null]));
     if (!ed) { var jaGerado3 = avisoJaGerado(); if (jaGerado3) m.appendChild(jaGerado3); }
+    var principal = h('div', { 'class': 'principal-manifesto' });
+    m.appendChild(h('div', { 'class': 'manifesto-colunas' }, [h('aside', { id: 'guiaPedidos', 'class': 'caixa guia-pedidos', 'aria-label': 'Pedidos do manifesto' }), principal]));
+    m = principal;
     m.appendChild(h('section', { 'class': 'caixa', id: 'caixaManifesto' }, [h('div', { 'class': 'campos' }, [
       campo('Número do manifesto', entrada(estado.manifesto, 'numero', { inputmode: 'numeric', maxlength: 14, placeholder: '000.000', 'data-numero': '', mascara: mascaraInteiro, readonly: ed ? '' : null }, function () { conferirNumero(estado.manifesto.numero); }), 'manifesto', true, '', ed ? null : { guia: guiaDigitos(R.DIGITOS.manifesto) }),
       ed ? campo('Data da entrega', entrada(estado.manifesto, 'data', { type: 'date', max: R.dataLimite(hojeISO()) }), 'data', true) : null,
       campo('Responsável', escolha(estado, 'responsavel', pares(responsaveisDaLista()), 'Escolha…', function () { guardar('responsavel', estado.responsavel); }), 'responsavel', true)
     ])]));
-    var blocoPeso = campo('Peso', campoPeso(), 'novoPeso', false, '', { depois: 'kg', guia: guiaPeso });
+    if (!ed) m.appendChild(h('div', { 'class': 'nota aviso', id: 'jaLancado', role: 'status', hidden: '' }));
+    var blocoPeso =campo('Peso', campoPeso(), 'novoPeso', false, '', { depois: 'kg', guia: guiaPeso });
     var liberar = botao('Editar peso', function () {
       estado.novo.pesoLiberado = true;
       var el = $('novoPedido').querySelector('[data-campo="novoPeso"]');
@@ -304,13 +407,11 @@
       h('p', { 'class': 'meta', id: 'somaDoNovo', role: 'status', hidden: '' }),
       h('div', { id: 'listaDoPedido', role: 'status', hidden: '' })
     ]));
-    m.appendChild(h('h2', { 'class': 'titulo-lista', texto: 'Pedidos (' + estado.itens.length + ')' }));
-    if (!estado.itens.length) m.appendChild(h('p', { 'class': 'meta', texto: 'Nenhum pedido adicionado ainda.' }));
     estado.itens.forEach(function (i, n) { m.appendChild(cartaoPedido(i, n, c.avaliados[n])); });
     if (ed && c.mudancas && c.mudancas.saiu.length) {
       m.appendChild(h('section', { 'class': 'caixa', id: 'sairam' }, [h('h2', { texto: 'Saíram deste manifesto' })].concat(c.mudancas.saiu.map(function (s) {
         return h('div', { 'class': 'topo mt-2' }, [h('span', { texto: descreverPedido(s) }), botao('Devolver', function () {
-          estado.itens.push(itemParaEdicao(s, ed.registro.motorista.tipoVeiculo === 'MOTO')); freteSegueSoma(); desenhar();
+          estado.itens.push(itemParaEdicao(s, ed.registro.motorista.tipoVeiculo === 'MOTO')); estado.pedidoAberto = s.pedido; freteSegueSoma(); desenhar();
         })]);
       }))));
     }
@@ -365,6 +466,7 @@
 
   function atualizarPasso3(c) {
     marcarCampos($('caixaManifesto'), c.manifesto.problemas);
+    mostrarJaLancado();
     // o pedido que está sendo digitado: assim que tem todos os dígitos, diz se está na lista do bot
     var caixaLista = $('listaDoPedido'), digitado = soDigitos(estado.novo.pedido);
     if (caixaLista) {
@@ -439,7 +541,9 @@
       parte('herdada').hidden = !(i.herda && a.pedeObs);
       atualizarJustificativa(el, a, a.pedeObs && !i.herda);
       marcarCampos(el, a.problemas);
+      el.hidden = Number(i.pedido) !== pedidoAberto();
     });
+    montarGuia(c);
   }
 
   /** O que vai acontecer com o manifesto de onde o pedido sai. O servidor confere de novo ao salvar. */
