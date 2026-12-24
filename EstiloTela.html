@@ -723,6 +723,16 @@
   /* quadro: coluna vazia fica estreita; a que tem cartões ganha o espaço e os distribui lado a lado */
   .lf .vp .quadro-topo { margin-bottom: var(--e-3); }
   .lf .vp .quadro-topo input { flex: 1; max-width: 420px; }
+  /* campos soltos do quadro (busca e edição no cartão): mesmo canto e borda dos selects */
+  .lf .vp .quadro-topo input, .lf .vp .editar-peso input { min-height: 36px; padding: 0 12px; border: 1px solid #C9CDD6; border-radius: 10px; background: var(--superficie); font-size: var(--fs-sm); box-shadow: 0 1px 2px rgba(16, 24, 40, .06); transition: border-color var(--rapido), box-shadow var(--rapido); }
+  .lf .vp .quadro-topo input:hover, .lf .vp .editar-peso input:hover { border-color: var(--primaria); }
+  .lf .vp .quadro-topo input:focus, .lf .vp .editar-peso input:focus { outline: none; border-color: var(--primaria); box-shadow: 0 0 0 3px rgba(42, 64, 99, .18); }
+  .lf .vp .quadro-topo input::placeholder { color: var(--texto-3); }
+  .lf .vp .editar-peso { gap: var(--e-2); }
+  .lf .vp .editar-peso input { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lf .vp .editar-peso small { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-3); }
+  .lf .vp .acoes-da-edicao .primario { flex: 1; }
+  @media (max-width: 599px) { .lf .vp .quadro-topo input, .lf .vp .editar-peso input { min-height: 44px; font-size: 16px; } }
   .vp .local-do-quadro { margin-bottom: var(--e-6); }
   .vp .topo-do-local { gap: var(--e-3); margin-bottom: var(--e-3); padding-bottom: var(--e-2); border-bottom: 1px solid var(--vp-linha); }
   .lf .vp .topo-do-local h3 { font-size: var(--fs-md); letter-spacing: .01em; }
@@ -764,6 +774,12 @@
   .vp .desfazer-do-cartao { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--e-2); margin-top: var(--e-3); }
   .lf .vp .desfazer-do-cartao .excluir-do-cartao { color: var(--erro); }
   .lf .vp .desfazer-do-cartao .btn.armado { background: var(--erro); border-color: var(--erro); color: #fff; }
+
+  /* caixinhas de marcar do quadro, desenhadas: cantos arredondados e o ✓ branco sobre azul */
+  .lf .vp #quadro input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid #B9BFCB; border-radius: 6px; background: var(--superficie) center / 12px no-repeat; cursor: pointer; transition: background-color var(--rapido), border-color var(--rapido), box-shadow var(--rapido); }
+  .lf .vp #quadro input[type=checkbox]:hover { border-color: var(--primaria); box-shadow: 0 0 0 3px rgba(42, 64, 99, .1); }
+  .lf .vp #quadro input[type=checkbox]:checked { border-color: var(--primaria); background-color: var(--primaria); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.2 4.8 9 10 3.2' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .lf .vp #quadro input[type=checkbox]:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
 
   /* os marcados: barra flutuante no pé da tela */
   .lf .vp .quadro-barra { position: fixed; left: 50%; bottom: calc(16px + var(--seguro-baixo)); top: auto; transform: translateX(-50%); z-index: 15; width: max-content; max-width: calc(100vw - 24px); justify-content: center; margin: 0; padding: 10px 14px; border: 0; border-radius: 16px; background: rgba(22, 34, 56, .96); color: #fff; box-shadow: 0 18px 48px -12px rgba(10, 18, 32, .55); }
