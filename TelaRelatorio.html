@@ -21,7 +21,6 @@
   function redesenharRelatorio() { if (estado.passo === 1 && estado.aba === 'relatorio' && $('relatorio')) preencherRelatorio($('relatorio')); }
   function desenharRelatorio(m) {
     m.appendChild(h('h1', { texto: 'Relatório do mês', tabindex: '-1', id: 'titulo' }));
-    m.appendChild(h('p', { 'class': 'ajuda', texto: 'O que foi excluído ou alterado, e os pedidos que fizeram mais de uma entrega.' }));
     var caixa = h('div', { id: 'relatorio' });
     m.appendChild(caixa);
     preencherRelatorio(caixa);
@@ -182,12 +181,12 @@
     };
     caixa.appendChild(alternar('vista', [['erros', 'Exclusões e alterações'], ['repetidos', 'Pedidos com mais de uma entrega']], 'vistas'));
     if (relatorio.vista === 'repetidos') { preencherRepetidos(caixa, r); if (foco === 'mesRelatorio') escolher.focus(); return; }
-    caixa.appendChild(h('p', { 'class': 'meta', texto: 'Conta pelo dia em que a exclusão ou alteração foi feita. A troca de um fictício por motorista não entra em erros nem em ajustes.' }));
     var t = r.totais;
     caixa.appendChild(indicadores([
       ['Erros', t.erros], ['Ajustes da operação', t.ajustes], ['Exclusões', t.exclusoes], ['Alterações', t.alteracoes], ['Pedidos que saíram', t.pedidosSairam], ['Pedidos alterados', t.pedidosAlterados],
       ['Diferença no frete', dinheiro(t.diferenca)], ['Trocas de fictício', t.trocas]
     ]));
+    caixa.appendChild(h('p', { 'class': 'meta nota-de-rodape', texto: 'Conta pelo dia da exclusão ou alteração. Troca de fictício por motorista não entra em erros nem em ajustes.' }));
     if (!r.ocorrencias.length) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma exclusão ou alteração em ' + nomeDoMes(r.mes) + '.' })); return; }
     if (t.exclusoes + t.alteracoes) {
       var aberto = relatorio.verRanking === undefined ? !window.matchMedia || window.matchMedia('(min-width: 600px)').matches : relatorio.verRanking;

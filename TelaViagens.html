@@ -132,7 +132,7 @@
     if (resto.length) itens.push(h('span', { texto: '+ ' + resto.length + ' destinos (' + quantidade(resto.reduce(function (n, g) { return n + g.pedidos; }, 0), 'pedido', 'pedidos') + ')' }));
     var pe = [];
     if (x.semPlaca) pe.push(h('span', { 'class': 'cal-a-gerar', texto: x.semPlaca + ' a gerar' }));
-    if (x.viagens.length) pe.push(h('span', { 'class': 'cal-placas', texto: quantidade(x.viagens.length, 'viagem', 'viagens') + ': ' + x.viagens.map(function (v) { return v.placa; }).join(', ') }));
+    if (x.viagens.length) pe.push(h('span', { 'class': 'cal-placas', title: x.viagens.map(function (v) { return v.placa; }).join(', '), texto: quantidade(x.viagens.length, 'viagem', 'viagens') }));
     itens.push(h('span', { 'class': 'cal-pe' }, pe));
     return h('span', { 'class': 'cal-resumo' }, itens);
   }

@@ -165,6 +165,15 @@
   function conferirStatusSep() { if (naProgramacao() && !document.hidden && statusSep.status !== 'carregando') carregarStatusSep(dataRota); }
   setInterval(conferirStatusSep, 60000);
   document.addEventListener('visibilitychange', conferirStatusSep);
+  /** A explicação das contas fica recolhida; continua aberta quando a tela é redesenhada. */
+  var explicacoesAbertas = {};
+  function comoSeConta(chave, textos) {
+    var detalhes = h('details', { 'class': 'como-se-conta' }, [h('summary', { texto: 'Como é calculado', 'data-foco': 'como:' + chave })]
+      .concat(textos.filter(Boolean).map(function (t) { return h('p', { 'class': 'meta', texto: t }); })));
+    detalhes.open = !!explicacoesAbertas[chave];
+    detalhes.addEventListener('toggle', function () { explicacoesAbertas[chave] = detalhes.open; });
+    return detalhes;
+  }
   function conferidoAs() { return statusSep.hora ? 'Conferido na planilha às ' + statusSep.hora + '.' : ''; }
   function painelDaSeparacaoDoDia() {
     var r = statusSep.data === dataRota ? statusSep.r : null;
@@ -213,11 +222,11 @@
       r.semValidos ? nota('Não consegui ler a lista de pedidos válidos: os números incluem tudo o que está na leitura.', 'nota aviso') : null,
       h('div', { 'class': 'sep-cartoes' }, cartoes),
       fora.length ? h('p', { 'class': 'meta num', texto: 'Fora dos quadros: ' + fora.join(' · ') + '.' }) : null,
-      h('p', { 'class': 'meta num', texto: 'Cada pedido aparece num quadro só, na etapa mais atrasada; as linhas de produto mostram quanto há em cada etapa.' + (r.produtos.outrasCores ? ' Há ainda ' + quantidade(r.produtos.outrasCores, 'linha', 'linhas') + ' em outras cores.' : '') }),
       foraDosValidos ? h('p', { 'class': 'meta num', texto: foraDosValidos + '.' }) : null,
       r.outraData && r.outraData.length ? h('p', { 'class': 'meta num', texto: 'Na aba STATUS com outra data de entrega: ' + r.outraData.join(' · ') + '.' }) : null,
       r.incompletas ? h('p', { 'class': 'aviso-viagem', texto: quantidade(r.incompletas, 'pedido com grade incompleta', 'pedidos com grade incompleta') + ': há produtos que o bot não conseguiu ver.' }) : null,
-      detalhes
+      detalhes,
+      comoSeConta('estoque', ['Cada pedido aparece num quadro só, na etapa mais atrasada; as linhas de produto mostram quanto há em cada etapa.' + (r.produtos.outrasCores ? ' Há ainda ' + quantidade(r.produtos.outrasCores, 'linha', 'linhas') + ' em outras cores.' : '')])
     ]);
   }
   // ── capacidade do dia: escala da casa + terceiros da data contra o que falta gerar ──
@@ -462,7 +471,6 @@
   }
   function desenharProgramacao(m) {
     m.appendChild(h('h1', { texto: 'Programação do dia', tabindex: '-1', id: 'titulo' }));
-    m.appendChild(h('p', { 'class': 'ajuda', texto: 'As entregas da data do topo. As de terceiros entram quando o frete é salvo; as da frota são adicionadas aqui.' }));
     m.appendChild(h('div', { id: 'programacao' }));
     montarProgramacao();
   }
@@ -487,17 +495,16 @@
       if (prog.status !== 'falhou') caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Buscando as entregas…' }));
       return;
     }
-    // a capacidade do dia fica em destaque, antes de tudo
-    var capacidade = painelDaCapacidade(d);
-    if (capacidade) caixa.appendChild(capacidade);
     // a entrega da frota é lançada como no "Lançar novo": escolhe o carro e informa o manifesto e os pedidos
     var nova = botao('+ Adicionar entrega da frota', function () { prog.escolhendoCarro = !prog.escolhendoCarro; prog.buscaCarro = ''; prog.form = null; redesenharProgramacao(); if (prog.escolhendoCarro && $('buscaCarro')) $('buscaCarro').focus(); }, 'primario pequeno');
     nova.setAttribute('aria-expanded', prog.escolhendoCarro ? 'true' : 'false'); nova.setAttribute('data-foco', 'novaDaFrota');
     var atualizarBotao = botao(prog.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { prog.form = null; carregarProgramacao(); });
     atualizarBotao.disabled = prog.status === 'carregando';
-    caixa.appendChild(h('div', { 'class': 'acoes quebra mb-3' }, [nova, atualizarBotao]));
+    caixa.appendChild(h('div', { 'class': 'acoes quebra mb-3 acoes-da-programacao' }, [nova, atualizarBotao]));
     if (prog.escolhendoCarro) caixa.appendChild(escolhaDoCarro(d));
     if (prog.form && prog.form.nova) caixa.appendChild(formularioDaProgramacao(prog.form));
+    var capacidade = painelDaCapacidade(d);
+    if (capacidade) caixa.appendChild(capacidade);
     var t = totaisDe(d.viagens);
     if (d.botIndisponivel) caixa.appendChild(h('div', { 'class': 'nota aviso', texto: 'Sem os dados do bot de ligações (' + d.botIndisponivel + '). Nos manifestos sem correção à mão, cada pedido conta como uma entrega D3.' }));
     caixa.appendChild(painelDoDia(d));
@@ -648,11 +655,12 @@
       p ? h('p', { 'class': 'gerar' }, [h('strong', { 'class': 'num', texto: String(p.pendente.pedidos) }), h('span', { texto: p.pendente.pedidos === 1 ? 'pedido a gerar' : 'pedidos a gerar' }), h('span', { 'class': 'meta num', texto: 'em ' + quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso) + ' · de ' + p.total.pedidos + ' pedidos do dia' })]) : null,
       nota,
       p && p.pendencias.pedidos ? h('p', { 'class': 'meta num', texto: 'Pendências a gerar (incluídas acima): ' + quantidade(p.pendencias.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendencias.peso) + '.' }) : null,
-      p && p.semConfirmacao ? h('p', { 'class': 'meta num', texto: 'Contam todos os pedidos da lista do bot nesta data. Destes, ainda abertos ou parciais (sem confirmação): ' + volume(p.abertos) + '. O m³ da contagem não vem nessa lista.' }) : null,
+      p && p.semConfirmacao ? h('p', { 'class': 'meta num', texto: 'Ainda sem confirmação (contam no total): ' + volume(p.abertos) + '.' }) : null,
+      comoSeConta('resumo', [p && p.semConfirmacao ? 'Contam todos os pedidos da lista do bot nesta data. Destes, ainda abertos ou parciais (sem confirmação): ' + volume(p.abertos) + '. O m³ da contagem não vem nessa lista.' : '',
+        'Pedidos do bot com entrega em ' + dataBR(dataRota) + '. Gerado: lançado aqui nesta data ou já gerado segundo o bot. Entrega: pedidos do mesmo cliente e endereço. Colunas de rota: o que já foi programado, com D, D1 e D3 contando entregas.']),
       p && p.semConfirmacao && p.pedidosAbertos ? pedidosSemConfirmacao(p.pedidosAbertos) : null,
       p && p.emOutraData && p.emOutraData.length ? h('p', { 'class': 'aviso-viagem', texto: 'Confira antes de lançar, já aparece em outra data: ' + p.emOutraData.map(function (x) { return 'pedido ' + x.pedido + ' no manifesto ' + milhar(x.manifesto) + ' de ' + dataBR(x.data); }).join('; ') + '.' }) : null,
       p && p.total.pedidos === 0 && !p.semConfirmacao && p.bot ? h('p', { 'class': 'nota aviso', role: 'status', texto: !p.bot.pedidos ? 'A lista do bot está vazia.' : p.bot.de ? 'Nenhum pedido do bot com entrega em ' + dataBR(dataRota) + '. A lista tem ' + p.bot.pedidos + ' pedidos, com entrega de ' + dataBR(p.bot.de) + ' a ' + dataBR(p.bot.ate) + '.' : 'A lista do bot tem ' + p.bot.pedidos + ' pedidos, mas nenhuma data de entrega legível.' }) : null,
-      h('p', { 'class': 'meta legenda', texto: 'Pedidos do bot com entrega em ' + dataBR(dataRota) + '. Gerado: lançado aqui nesta data ou já gerado segundo o bot. Entrega: pedidos do mesmo cliente e endereço. Colunas de rota: o que já foi programado, com D, D1 e D3 contando entregas.' }),
       h('div', { 'class': 'rolagem' }, [tabela]),
       h('p', { 'class': 'meta num', texto: quantidade(t.viagens, 'manifesto', 'manifestos') + ' · ' + quantidade(t.entregas, 'entrega', 'entregas') + ' · ' + ton(t.peso) })
     ]);

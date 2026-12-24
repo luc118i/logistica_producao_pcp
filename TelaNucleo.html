@@ -388,14 +388,14 @@
   function guiaDigitos(quantos) {
     return function (v) {
       var n = soDigitos(v).length;
-      if (!n) return { texto: 'São ' + quantos + ' dígitos.' };
+      if (!n) return { texto: '' };
       if (n === quantos) return { texto: '✓ ' + quantos + ' dígitos', tom: 'ok' };
       return { texto: n + ' de ' + quantos + ' dígitos', tom: n > quantos ? 'atencao' : '' };
     };
   }
   /** Mostra como o peso foi entendido e como ele será cobrado. */
   function guiaPeso(v) {
-    if (!v.trim()) return { texto: 'Em quilos. Ex.: 120 ou 2.500' };
+    if (!v.trim()) return { texto: '' };
     var soma = R.lerSoma(v), n = soma && soma.total;
     if (!soma) return { texto: v.indexOf('+') >= 0 ? 'Complete a soma. Ex.: 120+300' : 'Use vírgula para decimais. Ex.: 2.500 ou 120,5', tom: 'atencao' };
     var cobranca = estado.forma !== 'PESO' ? '' : ' · cobrança por ' + (R.sugerirTipo(n, ehMotoboy()) === 'TONELADA' ? 'tonelada' : 'entrega');
@@ -479,7 +479,7 @@
   // ── passos ─────────────────────────────────────────────────────────────
   function cabecalho(titulo, ajuda) {
     var nomes = ehFrota() ? [[1, 'Motorista'], [3, 'Manifesto']] : [[1, 'Motorista'], [2, 'Cobrança'], [3, 'Manifesto'], [4, 'Resumo']];
-    return [
+    var partes = [
       // no celular, a fila mostra uma etapa só enquanto não há outra já visitada para onde voltar
       h('ol', { 'class': 'passos' + (estado.passo === 1 && !estado.edicao && !(estado.alcancado > 1) ? ' compacto' : ''), 'aria-label': 'Etapas' }, nomes.map(function (e, i) {
         var etapa = e[0], n = e[1], texto = (i + 1) + '. ' + n;
@@ -488,8 +488,10 @@
           visitada ? h('button', { type: 'button', 'data-etapa': etapa, title: 'Ir para ' + n, texto: texto, onclick: function () { irParaEtapa(etapa); } }) : h('span', { texto: texto })
         ]);
       })),
-      h('h1', { texto: titulo, tabindex: '-1', id: 'titulo' }), h('p', { 'class': 'ajuda', texto: ajuda })
+      h('h1', { texto: titulo, tabindex: '-1', id: 'titulo' })
     ];
+    if (ajuda) partes.push(h('p', { 'class': 'ajuda', texto: ajuda }));
+    return partes;
   }
   /** O provisório não tem placa nem tipo de veículo: nada de separador sobrando. */
   function descreverMotorista(m) { return [m.nome, m.placa, m.tipoVeiculo].filter(Boolean).join(' · '); }

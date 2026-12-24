@@ -15,12 +15,11 @@
       if (estado.aba === 'viagens') { if (SESSAO.viagensEdicao) desenharViagens(m); else desenharConsulta(m); return; }
       if (estado.aba === 'lancados') {
         m.appendChild(h('h1', { texto: 'Qual manifesto você vai editar?', tabindex: '-1', id: 'titulo' }));
-        m.appendChild(h('p', { 'class': 'ajuda', texto: 'Aparecem os manifestos da data do topo, lançados por esta tela. Edite os pedidos ou o motorista, ou exclua o manifesto.' }));
         listaDeLancados(m);
         return;
       }
       if (paraGerar) m.appendChild(avisoDeGeracao());
-      juntar(m, cabecalho('Fila de chegada', 'Marque cada motorista quando ele chegar. Depois toque em Roteirizar: o lançamento segue em 4 etapas.'));
+      juntar(m, cabecalho('Fila de chegada'));
       // no celular a ordem é esta; em tela larga a lateral vai para a direita
       var resto = h('div', { 'class': 'resto' }, [h('div', { 'class': 'secao' }, [h('h2', { id: 'tituloMarcar', tabindex: '-1', texto: 'Marcar chegada' })])]);
       m.appendChild(h('div', { 'class': 'colunas' }, [
@@ -31,7 +30,7 @@
       refazerChegada();
       m = resto;
     } else {
-      juntar(m, cabecalho('Trocar o motorista', 'Manifesto ' + estado.manifesto.numero + '. Toque no motorista que ficará com ele.'));
+      juntar(m, cabecalho('Trocar o motorista', 'Manifesto ' + estado.manifesto.numero));
     }
     listaDeMotoristas(m);
     if (estado.edicao) m.appendChild(botao('Sair sem salvar', sairDaEdicao, 'leve'));
@@ -73,7 +72,7 @@
 
   // 2. Forma de cobrança
   function passo2(m) {
-    juntar(m, cabecalho('Como a entrega será cobrada?', 'A tabela já vem preenchida. Só altere se a cobrança for diferente.'));
+    juntar(m, cabecalho('Como a entrega será cobrada?'));
     m.appendChild(h('p', { 'class': 'meta', texto: dadosMotorista() }));
     var jaGerado2 = avisoJaGerado(); if (jaGerado2) m.appendChild(jaGerado2);
     var opcoes = FORMAS.map(function (f) {
@@ -356,8 +355,7 @@
 
   function passo3(m, c) {
     var ed = estado.edicao;
-    juntar(m, cabecalho(ed ? 'Editar manifesto ' + milhar(ed.registro.numero) : ehFrota() ? 'Adicione a entrega da frota' : 'Adicione o manifesto',
-      ed ? 'Retire o pedido que saiu e adicione o que entrou. O frete é recalculado sozinho.' : ehFrota() ? 'Informe o número do manifesto e digite cada pedido com o peso. Entrega da frota não tem frete. A data é a do topo da tela.' : 'Informe o número. Depois digite cada pedido com o peso. A data é a do topo da tela.'));
+    juntar(m, cabecalho(ed ? 'Editar manifesto ' + milhar(ed.registro.numero) : ehFrota() ? 'Adicione a entrega da frota' : 'Adicione o manifesto'));
     m.appendChild(h('div', { 'class': 'linha-motorista' }, [h('p', { 'class': 'meta', texto: dadosMotorista() }),
       ed ? h('div', { 'class': 'acoes mb-3' }, [botao('Trocar motorista', function () { ir(1); }), botao('Sair sem salvar', sairDaEdicao)]) : null]));
     if (!ed) { var jaGerado3 = avisoJaGerado(); if (jaGerado3) m.appendChild(jaGerado3); }
@@ -584,7 +582,7 @@
         estado.adicionalAberto = true; desenhar();
         var el = document.querySelector('[data-campo="adicional"]'); if (el) el.focus();
       } });
-      return h('div', { 'data-parte': 'adicional' }, [h('p', { 'class': 'meta mt-2', texto: 'Soma dos pedidos: ' + R.moeda(c.soma) + '. Para pagar mais (ajuda de custo, diária…), adicione o frete adicional.' }), abrir]);
+      return h('div', { 'data-parte': 'adicional' }, [h('p', { 'class': 'meta mt-2', texto: 'Soma dos pedidos: ' + R.moeda(c.soma) }), abrir]);
     }
     var o = { adicional: atual > 0 ? valorNoCampo(atual) : '' };
     var entradaAdicional = entrada(o, 'adicional', { inputmode: 'decimal', placeholder: '0,00', 'data-numero': '', mascara: mascaraValor }, function () {
@@ -602,7 +600,7 @@
 
   function passo4(m, c) {
     var ed = estado.edicao;
-    juntar(m, cabecalho('Confira antes de confirmar', ed ? 'Veja o que muda no manifesto e explique o motivo.' : 'O frete já vem igual à soma dos pedidos. Se algo estiver errado, use Voltar.'));
+    juntar(m, cabecalho('Confira antes de confirmar'));
     m.appendChild(h('p', { 'class': 'meta', texto: 'Manifesto ' + milhar(c.manifesto.numero) + ' · ' + dataBR(estado.manifesto.data) + ' · ' + dadosMotorista() + ' · Responsável: ' + estado.responsavel }));
     var obj = { frete: estado.freteEditado ? estado.frete : valorNoCampo(c.frete) };
     var campoAdicional = null;   // preenchido abaixo, só para a conta autorizada
@@ -612,11 +610,14 @@
     });
     // ao entrar no campo o valor fica selecionado: o que se digita substitui, em vez de entrar depois dos centavos
     frete.addEventListener('focus', function () { setTimeout(function () { if (document.activeElement === frete) frete.select(); }, 0); });
+    // só aparece quando o frete deixou de ser a soma
+    var usarSoma;
+    frete.addEventListener('input', function () { usarSoma.hidden = false; });
     var motivo = entrada(estado, 'motivoViagem', { linhas: true, maxlength: 300, placeholder: 'Ex.: ajuda de custo combinada para guardar o material' });
     m.appendChild(h('section', { 'class': 'caixa', id: 'caixaViagem' }, [
       h('div', { 'class': 'campos' }, [campo('Frete da entrega', frete, 'frete', true, '', { antes: 'R$' })]),
       blocoDoAdicional(c, obj, frete, function (el) { campoAdicional = el; }),
-      h('button', { type: 'button', 'class': 'btn leve pequeno mt-2', texto: 'Usar a soma dos pedidos', onclick: function () { estado.freteEditado = true; estado.frete = valorNoCampo(calcular().soma); estado.motivoViagem = ''; desenhar(); } }),
+      usarSoma = h('button', { type: 'button', 'class': 'btn leve pequeno mt-2', hidden: estado.freteEditado ? null : '', texto: 'Usar a soma dos pedidos', onclick: function () { estado.freteEditado = true; estado.frete = valorNoCampo(calcular().soma); estado.motivoViagem = ''; desenhar(); } }),
       h('div', { id: 'alertas', 'aria-live': 'polite' }),
       h('div', { 'class': 'extra', id: 'blocoMotivo', hidden: '' }, [campo('Motivo da diferença para a soma', motivo, 'motivoViagem', true)])
     ]));
@@ -649,7 +650,7 @@
       var l = c.avaliados.filter(function (a) { return a.item.tipo === t; });
       return l.length ? [NOMES[t] + ' (' + l.length + ')', R.moeda(l.reduce(function (s, a) { return s + (a.valor || 0); }, 0))] : null;
     }).filter(Boolean);
-    bloco('Valores', [dl(porTipo.concat([['Soma dos pedidos', R.moeda(c.soma)]], c.frete === null ? [] : [['Ajuste no frete da entrega', R.moeda(c.frete - c.soma)], ['Frete da entrega', R.moeda(c.frete)]]))]);
+    bloco('Valores', [dl(porTipo.concat([['Soma dos pedidos', R.moeda(c.soma)]], c.frete === null ? [] : (Math.abs(c.frete - c.soma) >= 0.005 ? [['Ajuste no frete da entrega', R.moeda(c.frete - c.soma)]] : []).concat([['Frete da entrega', R.moeda(c.frete)]])))]);
     var pesoTon = c.avaliados.filter(function (a) { return a.item.tipo === 'TONELADA'; }).reduce(function (s, a) { return s + a.item.peso; }, 0);
     bloco('Carga', [dl([['Pedidos', String(c.avaliados.length)], ['Peso total', kg(c.peso)], ['Peso cobrado por tonelada', kg(pesoTon)]])]);
     bloco('Pedidos', [h('ul', { 'class': 'lista' }, c.avaliados.map(function (a) {
@@ -663,7 +664,7 @@
       if (a.pedeObs) just.push('Pedido ' + milhar(i.pedido) + ' · ' + R.moeda(i.custo || 0) + (a.acimaDoMaximo ? ' (' + i.categoria + ', solicitado por ' + i.solicitante + ', adicionado por ' + a.contaDoItem + ')' : '') + ': ' + i.obs);
     });
     if (c.viagem.pedeMotivo) just.push('Frete da entrega: ' + c.motivoViagem);
-    bloco('Cobranças adicionais e justificativas', [just.length ? h('ul', { 'class': 'lista' }, just.map(function (t) { return h('li', { texto: t }); })) : h('p', { texto: 'Nenhuma.' })]);
+    if (just.length) bloco('Cobranças adicionais e justificativas', [h('ul', { 'class': 'lista' }, just.map(function (t) { return h('li', { texto: t }); }))]);
   }
 
   function atualizarPasso4(c) {

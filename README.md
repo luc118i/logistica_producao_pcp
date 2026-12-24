@@ -209,3 +209,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p132: motivo de retorno **Erro na separação**; em Editar lançado, buscar um manifesto que só está na planilha avisa que ele não foi lançado por esta tela; o envio anterior sem valor não mostra mais "R$ NaN".
 - p131: na etapa do manifesto, um **guia lateral** lista os pedidos e abre um de cada vez; o rodapé mostra o nome e a placa do terceiro; digitar um manifesto já lançado oferece **editá-lo**.
 - p133: no quadro de **Viagens**, **guia lateral** com os destinos e etapas do dia; campos de busca, peso e destino e caixinhas de marcar redesenhados.
+- p134: enxugamento das telas (auditoria em `AUDITORIA_UI.md`): seções em abas de uma linha, sem parágrafos explicativos fixos, quadro e painéis mais compactos.

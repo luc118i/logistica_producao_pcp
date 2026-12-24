@@ -867,4 +867,43 @@
     .ficticios .btn { min-height: 30px; font-size: var(--fs-xs); }
     .passos li button { min-height: 28px; }
   }
+  /* ── enxugamento: navegação em uma linha, títulos menores e painéis compactos ── */
+  .lf h1 { font-size: var(--fs-lg); margin-bottom: var(--e-3); }
+  .lf > nav .abas.abas { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-bottom: var(--e-4); border-bottom: 1px solid var(--borda); }
+  .lf > nav .abas.abas .btn { flex: 0 0 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; box-shadow: none; color: var(--texto-3); padding: 0 var(--e-4); }
+  .lf > nav .abas.abas .btn:hover:not(:disabled) { color: var(--primaria); background: var(--primaria-suave); }
+  .lf > nav .abas.abas .btn[aria-pressed="true"], .lf > nav .abas.abas .btn[aria-current] { border-bottom-color: var(--primaria); background: transparent; color: var(--primaria); }
+  /* no celular as cinco seções cabem na largura, com o nome em até duas linhas */
+  @media (max-width: 599px) { .lf > nav .abas.abas .btn { flex: 1 1 0; min-width: 0; padding: 0 2px; font-size: 12px; line-height: 1.2; white-space: normal; } }
+  .lf .passos { margin-bottom: var(--e-3); }
+  .lf .caixa.painel-dia { padding: var(--e-3) var(--e-4); }
+  .lf .cap-dia .cap-quadros { margin-top: var(--e-2); }
+  .lf .cap-dia .cap-quadro { padding: var(--e-2) var(--e-3); }
+  .lf .cap-dia .cap-quadro strong { font-size: 1.5rem; }
+  .lf .cap-dia .cap-quadro span { font-size: var(--fs-xs); }
+  .lf .sep-dia .sep-cartoes { margin: var(--e-2) 0; }
+  .lf .sep-dia .sep-cartao { padding: var(--e-2) var(--e-3); gap: 0; }
+  .lf .sep-dia .sep-cartao .meta { font-size: var(--fs-xs); }
+  .lf .painel-dia .meta { margin: var(--e-1) 0; }
+  .lf .painel-dia td, .lf .painel-dia tbody th { padding-block: 5px; }
+  .lf .como-se-conta summary { cursor: pointer; font-weight: 400; font-size: var(--fs-xs); color: var(--texto-3); margin-top: var(--e-2); }
+  .lf .indicadores { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: var(--e-2); }
+  .lf .nota-de-rodape { font-size: var(--fs-xs); margin: 0 0 var(--e-3); }
+  @media (min-width: 1000px) { .lf .indicadores { grid-template-columns: repeat(8, minmax(0, 1fr)); } .lf .indicadores .meta { font-size: var(--fs-xs); } }
+  .lf .vp .numeros-do-mes { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--e-2); margin-bottom: var(--e-3); }
+  .lf .vp .numeros-do-mes div { padding: var(--e-2) var(--e-3); border-radius: 10px; }
+  .lf .vp .numeros-do-mes dd { font-size: 20px; }
+  @media (max-width: 599px) { .lf .vp .numeros-do-mes div { padding: var(--e-2); } .lf .vp .numeros-do-mes dt { font-size: 10px; letter-spacing: 0; } .lf .vp .numeros-do-mes dd { font-size: 17px; } }
+  /* quadro: cartão do tamanho do conteúdo, peso ao lado do número e ações numa linha */
+  .lf .vp .coluna-quadro:not(.vazia) { align-content: start; grid-auto-rows: max-content; align-self: flex-start; }
+  .lf .vp .coluna-quadro.vazia { align-self: flex-start; }
+  /* coluna com pedidos desce para uma linha própria quando não sobra largura para pôr os cartões lado a lado */
+  .lf .vp .coluna-quadro:not(.vazia) { flex-basis: 460px; }
+  .lf .vp .cartao-quadro { padding: 10px var(--e-3); }
+  .lf .vp .linha-do-cartao { flex-wrap: nowrap; }
+  .lf .vp .linha-do-cartao .copiar-numero { margin: 0; }
+  .lf .vp .cartao-quadro .passos { margin: var(--e-1) 0 0; }   /* sem a margem de baixo das etapas do lançamento, de mesmo nome */
+  .lf .vp .desfazer-do-cartao { margin-top: var(--e-2); }
+  .lf .vp .desfazer-do-cartao + .passos { margin-top: 0; justify-content: flex-end; }
+  .lf .vp .desfazer-do-cartao .btn, .lf .vp .cartao-quadro .passos .btn { min-height: 30px; font-size: var(--fs-xs); }
 </style>

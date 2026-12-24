@@ -191,7 +191,7 @@
   /** O que fazer com os marcados: mover, mandar para a separação ou registrar o veículo. */
   function barraDoQuadro(saida, d) {
     var marcados = marcadosDoQuadro(), abertos = marcados.filter(function (c) { return !c.placa; });
-    if (!marcados.length) { saida.appendChild(h('p', { 'class': 'meta', texto: 'Marque os pedidos para gerar o manifesto ou mover vários de uma vez. No computador, dá para arrastar o cartão.' })); return; }
+    if (!marcados.length) return;
     var peso = marcados.reduce(function (t, c) { return R.arred(t + c.peso); }, 0);
     var mover = h('select', { 'aria-label': 'Mover os marcados para', 'data-foco': 'quadroMover' }, [h('option', { value: '', texto: 'Mover para…' })].concat(ETAPAS_DO_QUADRO.slice(0, 4).map(function (e) { return h('option', { value: e[0], texto: e[1] }); })));
     mover.addEventListener('change', function () { if (mover.value) moverCartoes(abertos, mover.value); });
@@ -272,7 +272,7 @@
     }
     var gerar = c.placa ? null : botao('Gerar manifesto', function () { gerarDoCartao(c); }, 'primario pequeno gerar-do-cartao');
     if (gerar) { gerar.setAttribute('aria-label', 'Gerar manifesto do pedido ' + numero); gerar.setAttribute('data-foco', 'quadroGerar:' + c.linha); }
-    var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa || pesando ? null : 'true', 'data-linha': String(c.linha) }, [
+    var cartao = h('article', { 'class': 'cartao-quadro' + (marcar.checked ? ' marcado' : ''), draggable: c.placa || pesando ? null : 'true', title: c.placa || pesando ? null : 'Arraste para mudar de etapa', 'data-linha': String(c.linha) }, [
       h('div', { 'class': 'linha-do-cartao' }, [h('label', {}, [marcar, h('strong', { 'class': 'num', texto: numero })]), c.pedido ? botaoCopiarPedido(c.pedido) : null, pesando ? null : peso]),
       pesando ? null : destino,
       editarPeso,
