@@ -781,6 +781,31 @@
   .lf .vp #quadro input[type=checkbox]:checked { border-color: var(--primaria); background-color: var(--primaria); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.2 4.8 9 10 3.2' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   .lf .vp #quadro input[type=checkbox]:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
 
+  /* guia lateral do quadro: no celular é uma faixa que rola para o lado; a partir de 900px fica presa à esquerda */
+  .vp .guia-do-quadro ul { list-style: none; margin: 0 0 var(--e-3); padding: 0 0 var(--e-1); display: flex; gap: var(--e-2); overflow-x: auto; }
+  .vp .guia-do-quadro li { flex: 0 0 auto; margin: 0; }
+  .lf .vp .destino-do-guia { display: grid; width: 100%; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--vp-linha); border-radius: 12px; background: var(--superficie); cursor: pointer; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+  .lf .vp .destino-do-guia:hover { border-color: var(--primaria); }
+  .vp .destino-do-guia small { color: var(--texto-3); font-size: var(--fs-xs); }
+  .vp .a-gerar-do-guia { justify-self: start; margin-top: 2px; padding: 0 8px; border-radius: var(--r-pilula); background: var(--aviso-fundo); color: var(--aviso); font-size: 11px; font-weight: 700; }
+  .lf .vp .etapa-do-guia { display: none; }
+  .vp .guia-do-quadro > .btn { display: none; }
+  .vp .local-do-quadro, .vp .coluna-quadro { scroll-margin-top: 72px; }
+  @media (min-width: 900px) {
+    .lf:has(.guia-do-quadro) { max-width: 1200px; }
+    .vp .quadro-colunas { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--e-4); align-items: start; }
+    .vp .guia-do-quadro { position: sticky; top: 72px; max-height: calc(100vh - 160px); overflow-y: auto; }
+    .vp .guia-do-quadro ul { display: grid; overflow: visible; }
+    .lf .vp .etapa-do-guia { --etapa: #8A8F9C; display: flex; width: 100%; align-items: center; gap: var(--e-2); padding: 5px 8px 5px 12px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; font-size: 12px; color: var(--texto-2); cursor: pointer; }
+    .lf .vp .etapa-do-guia:hover { background: var(--primaria-suave); }
+    .vp .etapa-do-guia::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--etapa); }
+    .vp .etapa-do-guia b { margin-left: auto; }
+    .lf .vp .etapa-do-guia.separacao { --etapa: var(--primaria); }
+    .lf .vp .etapa-do-guia.conferencia { --etapa: #B7791F; }
+    .lf .vp .etapa-do-guia.pronto, .lf .vp .etapa-do-guia.gerado { --etapa: var(--ok); }
+    .vp .guia-do-quadro > .btn { display: flex; width: 100%; justify-content: center; margin-bottom: var(--e-2); }
+  }
+
   /* os marcados: barra flutuante no pé da tela */
   .lf .vp .quadro-barra { position: fixed; left: 50%; bottom: calc(16px + var(--seguro-baixo)); top: auto; transform: translateX(-50%); z-index: 15; width: max-content; max-width: calc(100vw - 24px); justify-content: center; margin: 0; padding: 10px 14px; border: 0; border-radius: 16px; background: rgba(22, 34, 56, .96); color: #fff; box-shadow: 0 18px 48px -12px rgba(10, 18, 32, .55); }
   .lf .vp .quadro-barra .btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .16); color: #fff; }

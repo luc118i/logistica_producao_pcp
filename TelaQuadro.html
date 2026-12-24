@@ -140,7 +140,10 @@
     var achados = {};
     visiveis.forEach(function (c) { achados[c.local] = (achados[c.local] || []).concat([c]); });
     var limites = (consulta.dados && consulta.dados.limites) || {};
-    Object.keys(porLocal).sort(function (a, b) { return pesoDe(porLocal[b]) - pesoDe(porLocal[a]) || (a < b ? -1 : 1); }).filter(function (local) { return !!achados[local]; }).forEach(function (local) {
+    var locais = Object.keys(porLocal).sort(function (a, b) { return pesoDe(porLocal[b]) - pesoDe(porLocal[a]) || (a < b ? -1 : 1); }).filter(function (local) { return !!achados[local]; });
+    var principal = h('div', { 'class': 'quadro-principal' }), secoes = {};
+    if (locais.length) saida.appendChild(h('div', { 'class': 'quadro-colunas' }, [guiaDoQuadro(d, locais, porLocal, achados, secoes, pesoDe), principal]));
+    locais.forEach(function (local) {
       var lista = porLocal[local], peso = pesoDe(lista), passou = limites[local] && peso > limites[local];
       var mais = botao('+ Pedido', function () { abrirPedidoNovo(d.data, local); });
       mais.setAttribute('aria-label', 'Adicionar pedido para ' + (local || 'sem destino')); mais.setAttribute('data-foco', 'maisNoLocal:' + local);
@@ -150,13 +153,39 @@
         gerarTodos.setAttribute('aria-label', 'Gerar manifesto de ' + quantidade(semCarro.length, 'pedido', 'pedidos') + ' para ' + (local || 'sem destino')); gerarTodos.setAttribute('data-foco', 'gerarNoLocal:' + local);
       }
       var uso = limites[local] ? h('span', { 'class': 'uso-do-limite', 'aria-hidden': 'true' }, [h('i', { style: 'width:' + Math.min(100, Math.round(peso / limites[local] * 100)) + '%' })]) : null;
-      saida.appendChild(h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
+      principal.appendChild(secoes[local] = h('section', { 'class': 'local-do-quadro' + (passou ? ' passou' : '') }, [
         h('div', { 'class': 'topo-do-local' }, [h('h3', { texto: local || 'Sem destino' }),
           h('span', { 'class': 'num resumo-do-local', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(peso) + (limites[local] ? ' de ' + ton(limites[local]) : '') + (passou ? ' · acima do limite' : '') }), uso,
           h('div', { 'class': 'acoes-do-local' }, [mais, gerarTodos])]),
         h('div', { 'class': 'kanban' }, ETAPAS_DO_QUADRO.map(function (e) { return colunaDoQuadro(achados[local], local, e[0], e[1]); }))
       ]));
     });
+  }
+
+  /** Guia ao lado do quadro: cada destino e suas etapas com pedidos; o toque leva até lá. */
+  function guiaDoQuadro(d, locais, porLocal, achados, secoes, pesoDe) {
+    var ir = function (alvo) { if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    var itens = locais.map(function (local) {
+      var lista = porLocal[local], aGerar = lista.filter(function (c) { return !c.placa; }).length;
+      var destino = h('button', { type: 'button', 'class': 'destino-do-guia', 'data-foco': 'guiaLocal:' + local }, [
+        h('strong', { texto: local || 'Sem destino' }),
+        h('small', { 'class': 'num', texto: quantidade(lista.length, 'pedido', 'pedidos') + ' · ' + ton(pesoDe(lista)) }),
+        aGerar ? h('span', { 'class': 'num a-gerar-do-guia', texto: aGerar + ' a gerar' }) : null]);
+      destino.addEventListener('click', function () { ir(secoes[local]); });
+      var etapas = ETAPAS_DO_QUADRO.map(function (e) {
+        var n = achados[local].filter(function (c) { return c.etapa === e[0]; }).length;
+        if (!n) return null;
+        var b = h('button', { type: 'button', 'class': 'etapa-do-guia ' + e[0], 'data-foco': 'guiaEtapa:' + local + ':' + e[0] }, [h('span', { texto: e[1] }), h('b', { 'class': 'num', texto: String(n) })]);
+        b.addEventListener('click', function () { ir(secoes[local] && secoes[local].querySelector('[data-etapa="' + e[0] + '"]')); });
+        return b;
+      });
+      return h('li', {}, [destino].concat(etapas));
+    });
+    var novo = botao('+ Adicionar pedido', function () { abrirPedidoNovo(d.data, ''); }, 'pequeno');
+    novo.setAttribute('data-foco', 'guiaNovoPedido');
+    var topo = botao('↑ Voltar ao topo', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); }, 'leve pequeno');
+    topo.setAttribute('data-foco', 'guiaTopo');
+    return h('nav', { 'class': 'guia-do-quadro', 'aria-label': 'Destinos do dia' }, [h('ul', {}, itens), novo, topo]);
   }
 
   /** O que fazer com os marcados: mover, mandar para a separação ou registrar o veículo. */
