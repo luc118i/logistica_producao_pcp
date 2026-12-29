@@ -153,7 +153,7 @@ function criarRegrasLancamento_(config) {
     if (item.removido) return res;
     function erro(campo, texto, provisoria) { p.push({ campo: campo, texto: texto, provisoria: !!provisoria }); }
     function conferirRepeticao() {
-      if (!(ctx.anteriores || []).length) return;
+      if (ctx.jaNaPlanilha || !(ctx.anteriores || []).length) return;
       res.repetido = true;
       // "removido do manifesto antigo": só vale para o que foi lançado pela tela; quem já saiu de lá não precisa sair de novo
       if (item.repeticaoCategoria === MOTIVO_RETIRADA && !ctx.original) {
@@ -227,7 +227,7 @@ function criarRegrasLancamento_(config) {
       erro('conta', 'Só a conta ' + REGRAS.contaAcimaDoMaximo + ' pode cobrar a tonelada acima de ' + moeda(REGRAS.tonelada) + '.');
     } else if (res.acimaDoMaximo && !res.contaPermitida) {
       erro('conta', 'Não é possível adicionar esta entrega. O frete passa de ' + moeda(REGRAS.entregaMax) + ', e só a conta ' + REGRAS.contaAcimaDoMaximo + ' pode adicionar esse valor.');
-    } else if (motivos.length) {
+    } else if (motivos.length && !ctx.jaNaPlanilha) {
       res.pedeObs = true;
       res.motivosObs = motivos;
       var provisoria = motivos.every(function (m) { return m.provisoria; });
@@ -518,13 +518,15 @@ function criarRegrasLancamento_(config) {
     });
     var originais = marcarOriginais(itens, reg);
     var liberadas = reg ? liberacoes(itens, reg.itens, (reg.motorista.tipoVeiculo === 'MOTO') === motoboy) : [];
+    // o que veio digitado na planilha e não mudou não pede agora as explicações que a tela pede num lançamento
+    var daPlanilha = !!reg && reg.itens.some(function (x) { return x.motivoPlanilha !== undefined; });
     var avaliados = itens.map(function (i, n) {
       // um pedido que já estava no manifesto não vira "repetido" por causa de um envio feito depois dele
       var base = reg && originais[n] ? historico.filter(function (x) { return x.ordem < reg.ordem; }) : historico;
       var anteriores = enviosAnteriores(itens, n, base, manifesto.numero, entrada.data);
       var contaDoItem = liberadas[n] || ctx.conta;
       var e = entregas[n], juntoCom = e.principal === n ? 0 : itens[e.principal].pedido;
-      var a = avaliarItem(i, { motoboy: motoboy, conta: contaDoItem, anteriores: anteriores, frota: frota, juntoCom: juntoCom, pesoEntrega: e.pedidos.length > 1 ? e.peso : 0, original: originais[n] });
+      var a = avaliarItem(i, { motoboy: motoboy, conta: contaDoItem, anteriores: anteriores, frota: frota, juntoCom: juntoCom, pesoEntrega: e.pedidos.length > 1 ? e.peso : 0, original: originais[n], jaNaPlanilha: daPlanilha && !!liberadas[n] });
       a.entrega = e;
       a.anteriores = anteriores; a.item = i; a.contaDoItem = contaDoItem; a.liberadaAntes = !!liberadas[n]; a.original = originais[n];
       i.valor = a.valor;
@@ -543,6 +545,10 @@ function criarRegrasLancamento_(config) {
     var viagem = frota
       ? { piso: null, acimaDoPiso: false, diferenca: null, pedeMotivo: false, bloqueado: false, pesoAcima: 0, problemas: [] }
       : avaliarViagem({ soma: soma, frete: frete, motivo: motivoViagem, tipoVeiculo: m && m.tipoVeiculo, peso: peso, conta: contaViagem });
+    if (daPlanilha && herda && !motivoViagem) {
+      viagem.pedeMotivo = false;
+      viagem.problemas = viagem.problemas.filter(function (p) { return p.campo !== 'motivoViagem'; });
+    }
     var mudancas = null, errosEdicao = [];
     if (reg && m) {
       atual.frete = frete;

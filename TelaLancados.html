@@ -2,9 +2,20 @@
   // ── os manifestos da data do topo ──
   var doDia = { data: '', status: 'ok', erro: '', vez: 0 };
   var refazerLancados = function () {};
+  /** Os da data que foram digitados direto na planilha: aparecem na lista, sem botões. */
+  var daPlanilha = { data: '', status: 'ok', lista: [] };
   function carregarDoDia() {
     var vez = ++doDia.vez, data = dataRota;
     doDia.data = data; doDia.status = 'carregando'; doDia.erro = '';
+    daPlanilha = { data: data, status: 'carregando', lista: daPlanilha.data === data ? daPlanilha.lista : [] };
+    var desta = daPlanilha;
+    servidor('lancDaPlanilha', [data]).then(function (l) {
+      desta.status = 'ok'; desta.lista = l;
+      if (desta === daPlanilha && naListaDeLancados()) refazerLancados();
+    }).catch(function () {
+      desta.status = 'falhou';
+      if (desta === daPlanilha && naListaDeLancados()) refazerLancados();
+    });
     if (naListaDeLancados()) refazerLancados();
     servidor('lancDaData', [data]).then(function (l) {
       if (vez !== doDia.vez) return;
@@ -42,29 +53,28 @@
       var combinam = todos.filter(function (mt) { return motoristaCombina(mt, termos); });
       var espera = marcando && !semFila() ? esperando() : [];
       var naFila = function (mt) { return espera.some(function (x) { return mesmoMotorista(x, mt); }); };
-      // na fila de chegada, só quem ainda não foi gerado na data; pela busca, quem já foi aparece com o aviso
+      // na fila de chegada, os carros só aparecem pela busca (quem já foi gerado na data vem com o aviso)
+      var semBusca = marcando && !termos.length;
       var doDiaLista = marcando ? roteirizadosDoDia() : [];
       var gerado = function (mt) { return marcando ? manifestosDoDia(mt, doDiaLista) : []; };
-      var mostrar = function (mt) { return !naFila(mt) && (termos.length || !gerado(mt).length); };
+      var mostrar = function (mt) { return !semBusca && !naFila(mt); };
       var achados = combinam.filter(mostrar);
       var repetidos = termos.length ? combinam.filter(naFila) : [];
       // a frota da casa vem da lista de placas da CONFIG; só no lançamento novo. Como os outros, pode entrar na fila de chegada
       var todaFrota = estado.edicao ? [] : (dados.frota || []).map(function (p) { return { nome: SESSAO.nomeFrota, placa: p, tipoVeiculo: '', frota: true }; })
         .filter(function (mt) { return motoristaCombina(mt, termos); });
       var frotaNaFila = todaFrota.filter(naFila), daFrota = todaFrota.filter(mostrar);
-      var ocultos = termos.length ? 0 : combinam.concat(todaFrota).filter(function (mt) { return !naFila(mt) && gerado(mt).length; }).length;
       var notaGerado = function (mt) { var g = gerado(mt); return g.length ? h('div', { 'class': 'meta', texto: 'Já gerado nesta data: manifesto ' + g.map(milhar).join(', ') + '.' }) : null; };
       jaEsta.hidden = !repetidos.length && !frotaNaFila.length;
       jaEsta.textContent = 'Já na fila: ' + repetidos.concat(frotaNaFila).map(function (mt) {
         return tituloDoMotorista(mt) + ' (' + (espera.map(function (x) { return x.nome + '|' + x.placa; }).indexOf(mt.nome + '|' + mt.placa) + 1) + 'º)';
       }).join(', ');
       caixa.textContent = '';
-      contagem.hidden = (!termos.length && !ocultos) || !dados.motoristas.length;
-      contagem.textContent = termos.length ? achados.length + ' de ' + todos.length + ' motoristas'
-        : (ocultos === 1 ? '1 carro já gerado nesta data não aparece' : ocultos + ' carros já gerados nesta data não aparecem') + '. Para gerar de novo, pesquise pelo nome ou placa.';
+      contagem.hidden = !termos.length || !dados.motoristas.length;
+      contagem.textContent = achados.length + ' de ' + todos.length + ' motoristas';
       if (!dados.motoristas.length) {
         caixa.appendChild(h('p', { 'class': 'meta', texto: carga.status === 'carregando' ? 'Buscando os motoristas…' : 'Nenhum motorista no cadastro.' }));
-      } else if (!achados.length && !repetidos.length && !todaFrota.length) {
+      } else if (!semBusca && !achados.length && !repetidos.length && !todaFrota.length) {
         caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhum motorista encontrado. Confira o que foi digitado antes de adicionar um novo.' }));
       }
       daFrota.forEach(function (mt) {
@@ -375,21 +385,30 @@
       var excluido = function (r) { return !!r.cancelado; };
       var excluidos = achados.filter(excluido), ativos = achados.filter(function (r) { return !r.cancelado; });
       var excluidosDoTopo = doTopo.filter(excluido).length, outrasDatasMarcadas = false;
-      var carregando = doDia.data === dataRota && doDia.status === 'carregando';
+      var carregando = doDia.data === dataRota && (doDia.status === 'carregando' || daPlanilha.status === 'carregando');
+      // lançado por esta tela depois da leitura da planilha: já aparece como cartão normal
+      var digitados = (daPlanilha.data === dataRota ? daPlanilha.lista : []).filter(function (x) {
+        if (dados.lancamentos.some(function (r) { return r.numero === x.numero && !r.cancelado; })) return false;
+        return !q || [x.numero, x.motorista].concat(x.pedidos).join(' ').toLowerCase().indexOf(q) >= 0;
+      }).sort(function (a, b) { return b.numero - a.numero; });
+      var quantos = doTopo.length + digitados.length;
+      if (daPlanilha.data === dataRota && daPlanilha.status === 'falhou') {
+        caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui ler na planilha os manifestos digitados direto. ', botao('Tentar de novo', carregarDoDia)]));
+      }
       if (doDia.data === dataRota && doDia.status === 'falhou') {
         caixa.appendChild(h('div', { 'class': 'nota erro', role: 'alert' }, ['Não consegui atualizar os manifestos desta data: a lista pode estar incompleta. ' + frase(doDia.erro) + ' ', botao('Tentar de novo', carregarDoDia)]));
       }
       caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: carregando ? 'Buscando os manifestos de ' + dataBR(dataRota) + '…'
-        : doTopo.length + (doTopo.length === 1 ? ' manifesto' : ' manifestos') + ' em ' + dataBR(dataRota) + (q ? ' com essa busca' : '') +
+        : quantos + (quantos === 1 ? ' manifesto' : ' manifestos') + ' em ' + dataBR(dataRota) + (q ? ' com essa busca' : '') +
           (excluidosDoTopo ? ' (' + quantidade(excluidosDoTopo, 'excluído', 'excluídos') + ')' : '') + '.' }));
       // número completo: a busca também pergunta pela frota e pela planilha, de qualquer data
       var numeroBuscado = /^\d+$/.test(q) && q.length === R.DIGITOS.manifesto ? q : '';
       // está na planilha e em nenhum lançamento desta tela: foi digitado à mão, e não há o que editar aqui
-      var soNaPlanilha = !!numeroBuscado && buscaFrota.q === numeroBuscado && !!buscaFrota.naPlanilha && !combinam.length;
+      var soNaPlanilha = !!numeroBuscado && buscaFrota.q === numeroBuscado && !!buscaFrota.naPlanilha && !combinam.length && !digitados.length;
       if (soNaPlanilha) {
         caixa.appendChild(h('div', { 'class': 'nota aviso', role: 'status', 'data-so-planilha': numeroBuscado }, [icone('alerta'),
           'O manifesto ' + milhar(Number(numeroBuscado)) + ' está na planilha, mas não foi lançado por esta tela. Para alterar, edite direto na planilha, na aba ENTREGA & TONELADA 2.']));
-      } else if (!doTopo.length && !carregando) {
+      } else if (!quantos && !carregando) {
         caixa.appendChild(h('div', { 'class': 'caixa', texto: q ? 'Nada com essa busca em ' + dataBR(dataRota) + '.' : 'Nenhum manifesto lançado para ' + dataBR(dataRota) + '. Para ver outro dia, troque a data no topo.' }));
       }
       if (q.length >= 3 && estado.todasAsDatas !== q && !soNaPlanilha) {
@@ -421,6 +440,11 @@
           h('div', { 'class': 'nota' }, [icone('alerta'), 'Entrega da frota não aparece em Editar lançado. Para mudar o número ou excluir, abra a Programação de ' + dataBR(f.data) + '.'])
         ]));
       });
+      var pesoDe = function (r) { return Math.round(r.itens.reduce(function (s, i) { return s + (i.peso || 0); }, 0) * 100) / 100; };
+      var avisoSemAdicional = function () {
+        return h('div', { 'class': 'nota aviso', role: 'status' }, [icone('cadeado'),
+          'Frete adicional só pela conta ' + R.REGRAS.contaAcimaDoMaximo + '. Você entrou como ' + (conta() || 'conta não identificada') + '. Abra esta tela com essa conta.']);
+      };
       var cartaoDoRegistro = function (r) {
         var emEnvio = fila.some(function (t) { return t.numero === r.numero && t.status !== 'salvo'; });
         var bloqueio = emEnvio ? 'Há uma alteração deste manifesto que ainda não foi salva. Resolva no aviso no topo da tela.'
@@ -449,24 +473,76 @@
             }, 'perigo pequeno')
           ])]),
           h('div', { texto: descreverMotorista(r.motorista) }),
-          h('div', { 'class': 'meta', texto: dataBR(r.data) + ' · ' + r.itens.length + (r.itens.length === 1 ? ' pedido' : ' pedidos') + ' · Frete ' + R.moeda(r.frete) }),
+          h('div', { 'class': 'meta', texto: dataBR(r.data) + ' · ' + r.itens.length + (r.itens.length === 1 ? ' pedido' : ' pedidos') + ' · ' + kg(pesoDe(r)) + ' · Frete ' + R.moeda(r.frete) }),
           h('div', { 'class': 'meta', texto: 'Lançamento de ' + (r.responsavelDoLancamento || r.responsavel || 'não informado') }),
           bloqueio ? h('div', { 'class': 'nota aviso' }, [icone('cadeado'), bloqueio]) : null,
-          !bloqueio && !r.semLinhas && !podeAdicional() && estado.avisoAdicional === r.numero ? h('div', { 'class': 'nota aviso', role: 'status' }, [icone('cadeado'),
-            'Frete adicional só pela conta ' + R.REGRAS.contaAcimaDoMaximo + '. Você entrou como ' + (conta() || 'conta não identificada') + '. Abra esta tela com essa conta.']) : null,
+          !bloqueio && !r.semLinhas && !podeAdicional() && estado.avisoAdicional === r.numero ? avisoSemAdicional() : null,
           !bloqueio && r.semLinhas ? h('div', { 'class': 'nota aviso' }, [icone('alerta'), 'As linhas deste manifesto foram apagadas direto na planilha. Toque em Excluir para registrar, ou restaure as linhas lá.']) : null,
           !bloqueio && estado.mudandoData && estado.mudandoData.numero === r.numero ? blocoNovaData(r, filtrar) : null,
           !bloqueio && estado.excluindo && estado.excluindo.numero === r.numero ? blocoExclusao(r, filtrar) : null,
           r.alteracoes.length ? historicoDoManifesto(r) : null
         ]);
       };
+      // o primeiro toque passa o manifesto a ser um lançado desta tela (as linhas não mudam); daí segue como os outros
+      var assumir = function (x, depois) {
+        if (x.abrindo) return;
+        x.abrindo = true; x.problema = ''; filtrar();
+        var falhou = function (texto) { x.abrindo = false; x.problema = texto; if (naListaDeLancados()) filtrar(); };
+        servidor('lancAssumir', [x.numero]).then(function (r) {
+          if (!r.ok) { falhou(r.problemas.join(' ')); return; }
+          x.abrindo = false;
+          guardarRegistro(r.registro);
+          if (naListaDeLancados()) { filtrar(); depois(r.registro); }
+        }).catch(function (e) { falhou(frase(e && e.message || e)); });
+      };
+      var cartaoDigitado = function (x) {
+        var acao = function (rotulo, classe, depois) {
+          var b = botao(rotulo, function () { assumir(x, depois); }, classe);
+          b.disabled = !!x.abrindo;
+          return b;
+        };
+        return h('section', { 'class': 'caixa', 'data-digitado': x.numero }, [
+          h('div', { 'class': 'topo' }, [h('h2', { texto: 'Manifesto ' + milhar(x.numero) }), h('div', { 'class': 'acoes' }, [
+            acao('Editar', 'primario pequeno', function (r) { if (!r.bloqueio) editar(r); }),
+            // conta que não pode: só o aviso, sem registrar o manifesto à toa
+            podeAdicional() ? acao('+ Frete adicional', 'leve pequeno', function (r) { if (!r.bloqueio) editar(r, true); })
+              : botao('+ Frete adicional', function () { estado.avisoAdicional = estado.avisoAdicional === x.numero ? null : x.numero; filtrar(); }, 'leve pequeno'),
+            acao('Mudar data', 'leve pequeno', function (r) {
+              estado.excluindo = null;
+              estado.mudandoData = { numero: r.numero, data: ultimaMudancaDeData.data, categoria: ultimaMudancaDeData.categoria, motivo: ultimaMudancaDeData.motivo, quem: '' };
+              filtrar();
+              var campoData = caixa.querySelector('[data-nova-data] [data-campo]');
+              if (campoData) campoData.focus();
+            }),
+            acao('Excluir', 'perigo pequeno', function (r) {
+              estado.mudandoData = null;
+              estado.excluindo = { numero: r.numero, motivo: '', categoria: '', quem: '' }; filtrar();
+              var campoMotivo = caixa.querySelector('[data-excluir] [data-campo]');
+              if (campoMotivo) campoMotivo.focus();
+            })
+          ])]),
+          h('div', { texto: x.motorista || 'Motorista não informado' }),
+          h('div', { 'class': 'meta', texto: dataBR(x.data) + ' · ' + x.pedidos.length + (x.pedidos.length === 1 ? ' pedido' : ' pedidos') + ' · ' + kg(x.peso) + ' · Frete ' + R.moeda(x.frete) }),
+          h('div', { 'class': 'meta', texto: 'Lançamento de ' + (x.responsavel || 'não informado') }),
+          h('div', { 'class': 'meta', texto: x.abrindo ? 'Abrindo…' : 'Digitado direto na planilha.' }),
+          !podeAdicional() && estado.avisoAdicional === x.numero ? avisoSemAdicional() : null,
+          x.problema ? h('div', { 'class': 'nota aviso', role: 'alert' }, [icone('alerta'), x.problema]) : null
+        ]);
+      };
+      // os da data do topo ficam juntos, antes dos de outras datas
+      var digitadosNaLista = false, porDigitados = function () {
+        if (!digitadosNaLista) digitados.forEach(function (x) { caixa.appendChild(cartaoDigitado(x)); });
+        digitadosNaLista = true;
+      };
       ativos.forEach(function (r) {
+        if (r.data !== dataRota) porDigitados();
         if (r.data !== dataRota && !outrasDatasMarcadas) {
           outrasDatasMarcadas = true;
           caixa.appendChild(h('div', { 'class': 'secao' }, [h('h2', { texto: 'Em outras datas' })]));
         }
         caixa.appendChild(cartaoDoRegistro(r));
       });
+      porDigitados();
       if (excluidos.length) {
         // com busca, o grupo abre sozinho: o que foi procurado não pode ficar escondido
         var grupo = recolhivel({ classe: 'barra-recolher grupo-excluidos', aberto: verExcluidos || q, chave: 'excluidos', titulo: 'Excluídos', quantidade: excluidos.length }, excluidos.map(cartaoDoRegistro));

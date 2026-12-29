@@ -73,6 +73,13 @@ const ctx = amb.ctx;
   if (!r.ok) console.error('semente da frota não lançada:', JSON.stringify(r));
 })();
 
+// um manifesto digitado direto na planilha hoje: aparece em Editar lançado, só para leitura
+(() => {
+  const lida = ctx.repoLerEntregas_(), livre = lida.linhas.filter((l) => l._pedido).pop()._linha + 1;
+  const valores = { responsavel: 'Ana Teste', data: HOJE.slice(8) + '/' + HOJE.slice(5, 7) + '/' + HOJE.slice(0, 4), pedido: 6000099, peso: 650, manifesto: 175050, motorista: 'Motorista B', valorPago: 120 };
+  Object.keys(valores).forEach((c) => lida.sheet.getRange(livre, lida.mapa[c]).setValue(valores[c]));
+})();
+
 // um terceiro esperando na fila de hoje e uma entrega grande no bot, para a capacidade ter o que comparar
 ctx.lancFilaMarcar(HOJE, { nome: 'Motorista C', placa: 'CCC-0C03' });
 

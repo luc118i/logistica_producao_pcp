@@ -480,7 +480,7 @@
   function cabecalho(titulo, ajuda) {
     var nomes = ehFrota() ? [[1, 'Motorista'], [3, 'Manifesto']] : [[1, 'Motorista'], [2, 'Cobrança'], [3, 'Manifesto'], [4, 'Resumo']];
     var partes = [
-      // no celular, a fila mostra uma etapa só enquanto não há outra já visitada para onde voltar
+      // na tela inicial, sem etapa já visitada para onde voltar, a barra fica oculta
       h('ol', { 'class': 'passos' + (estado.passo === 1 && !estado.edicao && !(estado.alcancado > 1) ? ' compacto' : ''), 'aria-label': 'Etapas' }, nomes.map(function (e, i) {
         var etapa = e[0], n = e[1], texto = (i + 1) + '. ' + n;
         var visitada = etapa !== estado.passo && etapa <= Math.max(estado.alcancado || 1, estado.passo);

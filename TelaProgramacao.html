@@ -207,7 +207,11 @@
         h('h3', { texto: s.status + ' (' + s.pedidos + ')' }),
         h('p', { 'class': 'num', texto: s.lista.map(function (x) { return x.pedido + (x.rota ? ' ' + x.rota : '') + (x.incompleta ? ' (grade incompleta)' : ''); }).join(' · ') })
       ]);
-    })).concat(r.fora.length ? [h('div', { 'class': 'sep-lista' }, [h('h3', { texto: 'Fora dos válidos, não somam (' + r.fora.length + ')' }), h('p', { 'class': 'num', texto: r.fora.join(' · ') })])] : []));
+    })).concat(r.fora.length ? [h('div', { 'class': 'sep-lista' }, [h('h3', { texto: 'Fora dos válidos, não somam (' + r.fora.length + ')' }), h('p', { 'class': 'num', texto: r.fora.join(' · ') })])] : [])
+      .concat([
+      r.incompletas ? h('p', { 'class': 'aviso-viagem', texto: quantidade(r.incompletas, 'pedido com grade incompleta', 'pedidos com grade incompleta') + ': há produtos que o bot não conseguiu ver.' }) : null,
+      h('p', { 'class': 'meta', texto: 'Cada pedido aparece num quadro só, na etapa mais atrasada; as linhas de produto mostram quanto há em cada etapa.' + (r.produtos.outrasCores ? ' Há ainda ' + quantidade(r.produtos.outrasCores, 'linha', 'linhas') + ' em outras cores.' : '') })
+    ].filter(Boolean)));
     detalhes.open = statusSep.aberto;
     detalhes.addEventListener('toggle', function () { statusSep.aberto = detalhes.open; });
     return caixa([
@@ -218,9 +222,7 @@
       fora.length ? h('p', { 'class': 'meta num', texto: 'Fora dos quadros: ' + fora.join(' · ') + '.' }) : null,
       foraDosValidos ? h('p', { 'class': 'meta num', texto: foraDosValidos + '.' }) : null,
       r.outraData && r.outraData.length ? h('p', { 'class': 'meta num', texto: 'Na aba STATUS com outra data de entrega: ' + r.outraData.join(' · ') + '.' }) : null,
-      r.incompletas ? h('p', { 'class': 'aviso-viagem', texto: quantidade(r.incompletas, 'pedido com grade incompleta', 'pedidos com grade incompleta') + ': há produtos que o bot não conseguiu ver.' }) : null,
       detalhes,
-      comoSeConta('estoque', ['Cada pedido aparece num quadro só, na etapa mais atrasada; as linhas de produto mostram quanto há em cada etapa.' + (r.produtos.outrasCores ? ' Há ainda ' + quantidade(r.produtos.outrasCores, 'linha', 'linhas') + ' em outras cores.' : '')])
     ]);
   }
   // ── capacidade do dia: escala da casa + terceiros da data contra o que falta gerar ──
@@ -427,21 +429,23 @@
       e && e.semPeso ? nota(quantidade(e.semPeso, 'pedido pendente está sem peso', 'pedidos pendentes estão sem peso') + ': o que cabe pode ser menor.', 'nota aviso') : null
     ];
     var detalhes = h('details', { 'class': 'fora-lista' }, [
-      h('summary', { texto: 'Detalhes por veículo (' + (r.casa.length + r.terceiros.length) + ')', 'data-foco': 'veiculosCapacidade' }),
+      h('summary', { texto: 'Ver detalhes', 'data-foco': 'veiculosCapacidade' }),
+      doDia ? linha('Casa pela escala', resumoDosVeiculos(r.casaDisponivel) + (r.casaComCarga.veiculos ? ' · já com entrega: ' + tiposDe(r.casaComCarga) : '')) : null,
+      linha('Terceiros, se todos vierem', resumoDosVeiculos(r.terceirosTodos) + ((r.naoVem || []).length ? ' · ' + quantidade(r.naoVem.length, 'retirado', 'retirados') : '')),
+      linha('Confirmado agora (casa + fila)', ton(a.possivel.peso) + (a.livre.peso !== a.possivel.peso ? ', ' + ton(a.livre.peso) + ' livres' : '') + (a.saldo !== null ? ' · ' + textoDoSaldo(a.saldo) + (a.encaixe && dem.pedidos ? ' · ' + cabem(a.encaixe) : '') : '') + ' · na fila: ' + resumoDosVeiculos(r.terceirosNaFila) + (r.terceirosComCarga ? ' · ' + r.terceirosComCarga + ' já com manifesto' : '')),
+      r.aDefinir.manifestos ? h('p', { 'class': 'meta num', texto: quantidade(r.aDefinir.manifestos, 'manifesto com terceiro a definir', 'manifestos com terceiro a definir') + ' (' + ton(r.aDefinir.peso) + '): cada um já reserva um veículo de terceiro.' }) : null,
+      avisos[0],
       r.casa.length ? tabelaDaCasa(r.casa) : null,
       listaDaCapacidade(r),
       r.foraDoCadastro.length ? nota('Na escala e fora da planilha dos caminhões, não somam: ' + r.foraDoCadastro.join(', ') + '.') : null,
-      h('p', { 'class': 'meta', texto: 'Estimativa só pelo peso, com uma viagem por veículo: D1 primeiro, depois D e D3, sem dividir uma entrega. Não considera rota. Os pedidos não informam paletes.' })
+      h('p', { 'class': 'meta', texto: 'Estimativa só pelo peso, com uma viagem por veículo: D1 primeiro, depois D e D3, sem dividir uma entrega. Não considera rota. Os pedidos não informam paletes.' }),
+      h('p', { 'class': 'meta num', 'data-parte': 'cap-conferido', texto: capacidadeConferidaAs() })
     ].filter(Boolean));
     detalhes.open = capac.aberto;
     detalhes.addEventListener('toggle', function () { capac.aberto = detalhes.open; });
     return caixa([
       falhou, quadros, barra,
-      doDia ? linha('Casa pela escala', resumoDosVeiculos(r.casaDisponivel) + (r.casaComCarga.veiculos ? ' · já com entrega: ' + tiposDe(r.casaComCarga) : '')) : null,
-      linha('Terceiros, se todos vierem', resumoDosVeiculos(r.terceirosTodos) + ((r.naoVem || []).length ? ' · ' + quantidade(r.naoVem.length, 'retirado', 'retirados') : '')),
-      linha('Confirmado agora (casa + fila)', ton(a.possivel.peso) + (a.livre.peso !== a.possivel.peso ? ', ' + ton(a.livre.peso) + ' livres' : '') + (a.saldo !== null ? ' · ' + textoDoSaldo(a.saldo) + (a.encaixe && dem.pedidos ? ' · ' + cabem(a.encaixe) : '') : '') + ' · na fila: ' + resumoDosVeiculos(r.terceirosNaFila) + (r.terceirosComCarga ? ' · ' + r.terceirosComCarga + ' já com manifesto' : '')),
-      r.aDefinir.manifestos ? h('p', { 'class': 'meta num', texto: quantidade(r.aDefinir.manifestos, 'manifesto com terceiro a definir', 'manifestos com terceiro a definir') + ' (' + ton(r.aDefinir.peso) + '): cada um já reserva um veículo de terceiro.' }) : null
-    ].concat(avisos, [h('p', { 'class': 'meta num', 'data-parte': 'cap-conferido', texto: capacidadeConferidaAs() }), detalhes]));
+    ].concat(avisos.slice(1), [detalhes]));
   }
   function carregarProgramacao() {
     var vez = ++prog.vez, data = dataRota;

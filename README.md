@@ -21,7 +21,9 @@ Tela de lançamento de frete. Cada pedido vira uma linha na aba `ENTREGA & TONEL
 
 **Entregas da frota** ficam só na `APP_PROGRAMACAO` (não têm frete, então não vão para a ENTREGA & TONELADA 2 nem para Editar lançado). Um manifesto de terceiro com o número de uma delas é recusado, e o aviso diz a placa e a data. Em Editar lançado, buscar o número completo também acha a entrega da frota, com o botão "Abrir na Programação" daquela data.
 
-**Marcar chegada** mostra só os carros e motoristas que ainda não têm manifesto na data do topo (fictícios à parte); a contagem diz quantos ficaram ocultos. Pela pesquisa, quem já foi gerado aparece com "Já gerado nesta data". Gerar de novo é permitido, só com um aviso nas etapas Cobrança e Manifesto.
+**Digitados direto na planilha:** Editar lançado também lista, na data do topo, os manifestos que têm linhas na ENTREGA & TONELADA 2 e não foram lançados pela tela. Editar, Mudar data e Excluir funcionam neles: no primeiro toque o manifesto entra na APP_LANCAMENTOS como está (as linhas não mudam) e daí segue como os lançados pela tela; o que foi escrito à mão em Motivo é mantido. Fica só na planilha o que a tela não regravaria sem perda (linhas separadas, datas diferentes, Extra Manual, pedido sem número válido) e o que já está pago ou em nota.
+
+**Marcar chegada** não lista os carros de saída: eles aparecem pela pesquisa (nome, placa ou tipo de veículo), e quem já tem manifesto na data do topo vem com "Já gerado nesta data". Gerar de novo é permitido, só com um aviso nas etapas Cobrança e Manifesto.
 
 **Mesmo cliente e endereço = uma entrega só**: pedidos do mesmo grupo do bot de ligações (ou juntados à mão em "Mesma entrega que") são pagos uma vez. O tipo sai do **peso somado**. Em **Entrega**, o valor fica no primeiro pedido e os outros vão com Custo por `0` e o Motivo "Mesma entrega do pedido X (mesmo cliente e endereço)". Em **Tonelada**, cada linha leva o próprio peso com o mesmo valor por tonelada, porque a fórmula VALOR multiplica linha a linha, e a soma é a do peso da entrega. O servidor refaz os grupos pelo bot ao salvar. Manifestos já lançados só mudam se forem editados.
 

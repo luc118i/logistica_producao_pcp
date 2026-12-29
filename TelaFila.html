@@ -227,7 +227,7 @@
       return;
     }
     if (carregando) { caixa.appendChild(h('p', { 'class': 'meta', texto: 'Buscando a fila…' })); return; }
-    if (!lista.length) caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Ninguém esperando nesta data. Marque abaixo quem chegar.' }));
+    if (!lista.length) caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Ninguém esperando nesta data. Pesquise abaixo quem chegar.' }));
     lista.forEach(function (x, i) {
       var quem = (i + 1) + 'º, ' + tituloDoMotorista(x);
       var mover = function (sinal, rotulo, passo, travado) {
@@ -253,7 +253,7 @@
       var detalhes = recolhivel({ classe: 'caixa', aberto: verRoteirizados, chave: 'roteirizados', titulo: 'Já roteirizados', quantidade: jaRoteirizados.length }, [
         h('ul', { 'class': 'roteirizados' }, jaRoteirizados.map(function (x) {
           return h('li', {}, [
-            h('div', {}, [h('b', { texto: tituloDoMotorista(x) }), h('span', { 'class': 'meta', texto: ehNomeDaFrota(x.nome) ? 'Frota da casa' : x.placa })]),
+            h('div', {}, [h('b', { texto: tituloDoMotorista(x), title: tituloDoMotorista(x) }), h('span', { 'class': 'meta', texto: ehNomeDaFrota(x.nome) ? 'Frota da casa' : x.placa })]),
             x.manifesto ? h('span', { 'class': 'manifesto num', texto: 'Manifesto ' + milhar(x.manifesto) }) : null
           ]);
         }))
@@ -295,7 +295,7 @@
       faltam.length ? h('ul', { 'class': 'roteirizados' }, faltam.map(function (v) {
         var nome = v.nome || nomeDoCadastro(v.placa), abrir = retirada && retirada.onde === 'fila' && retirada.placa === v.placa;
         return h('li', {}, [
-          h('div', {}, [h('b', { texto: nome || v.placa || 'sem placa' }), h('span', { 'class': 'meta num', texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : 'sem capacidade'].filter(Boolean).join(' · ') })]),
+          h('div', {}, [h('b', { texto: nome || v.placa || 'sem placa', title: nome || v.placa || 'sem placa' }), h('span', { 'class': 'meta num', title: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : 'sem capacidade'].filter(Boolean).join(' · '), texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : 'sem capacidade'].filter(Boolean).join(' · ') })]),
           // quem está na fila sai pelo Retirar da própria fila
           v.veio ? h('span', { 'class': 'manifesto', texto: 'Na fila' }) : abrir ? null : botaoRetirar(v, 'fila'),
           abrir ? formDaRetirada(v, nome) : null
@@ -306,7 +306,7 @@
       (r.naoVem || []).length ? h('ul', { 'class': 'roteirizados' }, r.naoVem.map(function (v) {
         var nome = nomeDoCadastro(v.placa);
         return h('li', {}, [
-          h('div', {}, [h('b', { texto: nome || v.placa }), h('span', { 'class': 'meta num', texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : ''].filter(Boolean).join(' · ') }), h('span', { 'class': 'motivo', texto: v.motivo })]),
+          h('div', {}, [h('b', { texto: nome || v.placa, title: nome || v.placa }), h('span', { 'class': 'meta num', texto: [nome ? v.placa : '', v.tipo, v.peso ? ton(v.peso) : ''].filter(Boolean).join(' · ') }), h('span', { 'class': 'motivo', texto: v.motivo })]),
           botaoDesfazer(v)
         ]);
       })) : null

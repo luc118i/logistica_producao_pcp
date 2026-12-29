@@ -513,6 +513,53 @@ teste('manifestos de uma data, mesmo fora dos recentes', () => {
   assert.throws(() => amb.ctx.lancDaData('ontem'), /Data inválida/);
 });
 
+teste('manifesto digitado direto na planilha aparece na data; o lançado pela tela não', () => {
+  const amb = criarAmbiente();
+  const hoje = amb.ctx.agoraTexto_('yyyy-MM-dd');
+  lancar(amb, { data: hoje });
+  const lida = amb.ctx.repoLerEntregas_(), livre = lida.linhas.filter((l) => l._pedido).pop()._linha + 1;
+  const valores = { responsavel: 'Ana Teste', data: hoje.split('-').reverse().join('/'), pedido: 6000099, peso: 650, manifesto: 175050, motorista: 'Motorista B', valorPago: 120 };
+  Object.keys(valores).forEach((c) => lida.sheet.getRange(livre, lida.mapa[c]).setValue(valores[c]));
+  assert.deepStrictEqual(j(amb.ctx.lancDaPlanilha(hoje)), [{ numero: 175050, data: hoje, motorista: 'Motorista B', responsavel: 'Ana Teste', peso: 650, frete: 120, pedidos: [6000099] }]);
+  assert.deepStrictEqual(j(amb.ctx.lancDaPlanilha('2025-01-01')), []);
+  assert.throws(() => amb.ctx.lancDaPlanilha('ontem'), /Data inválida/);
+});
+
+function digitado(amb, data, extra) {
+  const lida = amb.ctx.repoLerEntregas_(), livre = lida.linhas.filter((l) => l._pedido).pop()._linha + 1;
+  const valores = Object.assign({ responsavel: 'Ana Teste', data: data.split('-').reverse().join('/'), pedido: 6000099, peso: 650, custo: 120, tipo: 'ENTREGA', manifesto: 175050, motorista: 'Motorista B', valorPago: 120, motivo: 'anotado à mão' }, extra);
+  Object.keys(valores).forEach((c) => lida.sheet.getRange(livre, lida.mapa[c]).setValue(valores[c]));
+}
+
+teste('manifesto digitado é assumido sem mexer na planilha, e depois dá para mudar a data mantendo o Motivo', () => {
+  const amb = criarAmbiente(), hoje = amb.ctx.agoraTexto_('yyyy-MM-dd');
+  digitado(amb, hoje);
+  const antes = j(amb.ctx.repoLerEntregas_().linhas);
+  const a = j(amb.ctx.lancAssumir(175050));
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.deepStrictEqual([a.registro.versao, a.registro.frete, a.registro.data], [1, 120, hoje]);
+  assert.deepStrictEqual(j(amb.ctx.repoLerEntregas_().linhas), antes);
+  assert.deepStrictEqual(j(amb.ctx.lancDaPlanilha(hoje)), []);
+  assert.strictEqual(j(amb.ctx.lancAssumir(175050)).registro.versao, 1);
+  const ontem = new Date(Date.parse(hoje) - 864e5).toISOString().slice(0, 10), r = a.registro;
+  const e = j(amb.ctx.lancSalvar({ idEnvio: 'muda-data-0001', numero: 175050, data: ontem, motorista: r.motorista, itens: r.itens, frete: null, motivoViagem: '', responsavel: r.responsavel,
+    motivoAlteracao: 'lançado no dia errado', categoriaErro: 'Outro erro', alteradoPor: 'Ana Teste', versaoBase: 1 }));
+  assert.strictEqual(e.ok, true, JSON.stringify(e));
+  const linha = amb.ctx.entregasDoManifesto_(amb.ctx.repoLerEntregas_(), 175050)[0];
+  assert.deepStrictEqual([linha.data, linha.valorPago, linha.motivo], [ontem, 120, 'anotado à mão']);
+});
+
+teste('manifesto digitado pode ser excluído; com Extra Manual ele não é assumido', () => {
+  const amb = criarAmbiente(), hoje = amb.ctx.agoraTexto_('yyyy-MM-dd');
+  digitado(amb, hoje);
+  j(amb.ctx.lancAssumir(175050));
+  const c = j(amb.ctx.lancCancelar({ idEnvio: 'cancela-0099', alteradoPor: 'Ana Teste', numero: 175050, versaoBase: 1, motivo: 'viagem não aconteceu hoje', categoriaErro: 'Outro erro' }));
+  assert.strictEqual(c.ok, true, JSON.stringify(c));
+  assert.strictEqual(amb.ctx.entregasDoManifesto_(amb.ctx.repoLerEntregas_(), 175050).length, 0);
+  digitado(amb, hoje, { manifesto: 175051, extra: 10 });
+  assert.match(j(amb.ctx.lancAssumir(175051)).problemas[0], /Extra Manual/);
+});
+
 // ── alertas na coluna Motivo ────────────────────────────────────────────────
 teste('frete acima do piso e peso acima da capacidade vão para o Motivo da primeira linha, com a marca [Alerta]', () => {
   const amb = criarAmbiente();

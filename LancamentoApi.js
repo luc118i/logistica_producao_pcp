@@ -243,6 +243,112 @@ function lancDaData(data) {
   });
 }
 
+/**
+ * Manifestos de uma data digitados direto na ENTREGA & TONELADA 2: têm linhas na aba e nenhum lançamento ativo desta
+ * tela. Para editar ou excluir, lancAssumir. Número com gravação pendente fica de fora: as linhas dele podem ser da própria tela.
+ */
+function lancDaPlanilha(data) {
+  return api_('lancDaPlanilha', function () {
+    lancExigirAba_();
+    var d = String(data || '');
+    if (!/^20\d\d-\d\d-\d\d$/.test(d)) throw new Error('Data inválida.');
+    var lido = lancLer_(), daTela = {}, por = {};
+    Object.keys(lido.grupos).forEach(function (n) { if (lido.grupos[n].atual.situacao !== 'Cancelado') daTela[n] = true; });
+    lido.linhas.forEach(function (l) { if (l.gravacao === 'Pendente') daTela[l.manifesto] = true; });
+    repoLerEntregas_().linhas.forEach(function (l) {
+      if (!l._pedido || l.data !== d || typeof l.manifesto !== 'number' || daTela[l.manifesto]) return;
+      var m = por[l.manifesto] || (por[l.manifesto] = { numero: l.manifesto, data: d, motorista: '', responsavel: '', peso: 0, frete: 0, pedidos: [] });
+      m.motorista = m.motorista || String(l.motorista);
+      m.responsavel = m.responsavel || String(l.responsavel);
+      if (typeof l.peso === 'number') m.peso = arredondar2(m.peso + l.peso);
+      if (typeof l.valorPago === 'number') m.frete += l.valorPago;
+      if (l.pedido !== '') m.pedidos.push(l.pedido);
+    });
+    return Object.keys(por).map(function (n) { return por[n]; });
+  });
+}
+
+/**
+ * As linhas digitadas à mão como um lançamento desta tela: os itens e os totais. Recusa o que a tela não saberia
+ * regravar sem perder informação.
+ * @return {{problema: string}} ou {{itens, linhas, data, responsavel, motorista, peso, soma, frete}}
+ */
+function lancDeLinhas_(numero, lida, motoristas) {
+  var R = regrasLancamento_(), naPlanilha = entregasDoManifesto_(lida, numero), nao = function (t) {
+    return { problema: 'Manifesto ' + R.milhar(numero) + ': ' + t + ' Altere direto na planilha, na aba ' + CONFIG.ABA_ENTREGAS + '.' };
+  };
+  if (!naPlanilha.length) return nao('não há linhas dele na planilha.');
+  if (!entregasContiguas_(naPlanilha)) return nao('as linhas dele estão separadas.');
+  var data = naPlanilha[0].data, digitos = new RegExp('^[1-9]\\d{' + (R.DIGITOS.pedido - 1) + '}$');
+  if (!/^20\d\d-\d\d-\d\d$/.test(data) || naPlanilha.some(function (l) { return l.data !== data; })) return nao('as linhas dele não têm a mesma data.');
+  if (naPlanilha.length > CONFIG.LANCAMENTO.MAX_PEDIDOS) return nao('tem pedidos demais.');
+  if (naPlanilha.some(function (l) { return !digitos.test(String(l.pedido)); })) return nao('há linha sem um número de pedido válido.');
+  if (naPlanilha.some(function (l) { return l.extra !== ''; })) return nao('há valor em Extra Manual, que a tela não regrava.');
+  var numeroDe = function (v) { return typeof v === 'number' ? v : 0; };
+  var primeiro = function (campo) { return naPlanilha.map(function (l) { return String(l[campo]); }).filter(String)[0] || ''; };
+  var nome = primeiro('motorista'), alvo = normalizar(nome);
+  var achado = motoristas.filter(function (m) { return normalizar(m.nome) === alvo; })[0] || motoristas.filter(function (m) { return ehNomeCurtoDe_(nome, m.nome); })[0];
+  var motorista = achado ? { nome: achado.nome, placa: achado.placa, tipoVeiculo: achado.tipoVeiculo } : { nome: nome, placa: '', tipoVeiculo: '' };
+  var itens = naPlanilha.map(function (l) {
+    var peso = numeroDe(l.peso), custo = numeroDe(l.custo);
+    var tipo = R.TIPOS.indexOf(l.tipo) >= 0 ? l.tipo : R.sugerirTipo(peso, motorista.tipoVeiculo === 'MOTO');
+    // o que já está na planilha vale como liberado: não é barrado numa edição que não mexe no valor
+    return { pedido: Number(l.pedido), peso: peso, tipo: tipo, custo: custo, valor: R.valorDoItem(tipo, peso, custo) || 0, conta: R.REGRAS.contaAcimaDoMaximo,
+      obs: '', categoria: '', solicitante: '', repeticaoCategoria: '', repeticaoTexto: '', junto: 0, motivoPlanilha: String(l.motivo) };
+  });
+  var somar = function (lista, campo) { return arredondar2(lista.reduce(function (s, x) { return s + numeroDe(x[campo]); }, 0)); };
+  var linhas = naPlanilha.map(function (l) {
+    var linha = {};
+    Object.keys(CONFIG.COLUNAS_ESCRITAS).forEach(function (c) { linha[c] = l[c]; });
+    return linha;
+  });
+  return { itens: itens, linhas: linhas, data: data, responsavel: primeiro('responsavel'), motorista: motorista,
+    peso: somar(itens, 'peso'), soma: somar(itens, 'valor'), frete: somar(naPlanilha, 'valorPago') };
+}
+
+/**
+ * Passa um manifesto digitado direto na planilha a ser um lançamento desta tela, para poder editar e excluir.
+ * A ENTREGA & TONELADA 2 não é tocada: só entra a primeira versão na APP_LANCAMENTOS, com as linhas como estão.
+ */
+function lancAssumir(numero) {
+  return api_('lancAssumir', function () {
+    lancExigirAba_();
+    var usuario = lancExigirUsuario_(), n = Number(numero) || 0;
+    return lancComTrava_(function () {
+      var estado = lancReconciliar_(), grupo = estado.lido.grupos[n], pagamentos = lancPagamentos_();
+      if (estado.pendentes[n]) return { ok: false, problemas: [lancMensagemPendente_(n)] };
+      if (grupo && grupo.atual.situacao !== 'Cancelado') return { ok: true, registro: lancRegistro_(grupo, pagamentos) };
+      if (grupo) return { ok: false, problemas: ['O manifesto ' + n + ' já foi excluído nesta tela e voltou a ser digitado. Altere direto na planilha.'] };
+      var daFrota = repoProgramacaoPronta_() ? lancFrotaComManifesto_(n) : [];
+      if (daFrota.length) return { ok: false, problemas: [lancMensagemFrota_(daFrota[0])] };
+      var d = lancDeLinhas_(n, estado.entregas, lancMotoristas_(repoLerMotoristas_()));
+      if (d.problema) return { ok: false, problemas: [d.problema] };
+      var versao = {
+        idEnvio: 'planilha-' + n, manifesto: n, versao: 1, situacao: 'Ativo', data: d.data, responsavel: d.responsavel,
+        motorista: d.motorista.nome, placa: d.motorista.placa, tipoVeiculo: d.motorista.tipoVeiculo, pedidos: d.itens.length, peso: d.peso, soma: d.soma, frete: d.frete,
+        motivoFrete: '', contaFrete: regrasLancamento_().REGRAS.contaAcimaDoMaximo, registradoEm: agoraTexto_(), usuario: usuario, motivoAlteracao: '', mudancas: '',
+        itens: d.itens, linhas: d.linhas, categoria: '', alteradoPor: ''
+      };
+      // pago ou em nota: nada é registrado, ele continua como está
+      var cru = Object.assign({ _linha: 0 }, versao, { itens: JSON.stringify(d.itens) });
+      var bloqueio = lancRegistro_({ versoes: [cru], primeira: cru, atual: cru }, pagamentos).bloqueio;
+      if (bloqueio) return { ok: false, problemas: [bloqueio] };
+      lancGravarVersao_(versao, function () {});
+      registrarLog_('MANIFESTO DA PLANILHA', usuario, JSON.stringify({ manifesto: n, frete: d.frete, pedidos: d.itens.length }));
+      return { ok: true, registro: lancRegistro_(lancLer_().grupos[n], pagamentos) };
+    });
+  });
+}
+
+/** O que alguém escreveu à mão na coluna Motivo continua na linha do pedido quando a tela a regrava. */
+function lancManterMotivos_(avaliados, anterior) {
+  (anterior ? anterior.itens : []).forEach(function (antigo) {
+    if (antigo.motivoPlanilha === undefined) return;
+    var a = avaliados.filter(function (x) { return x.item.pedido === antigo.pedido && x.item.motivoPlanilha === undefined; })[0];
+    if (a) a.item.motivoPlanilha = antigo.motivoPlanilha;
+  });
+}
+
 /** Entregas da frota ativas na Programação com este número de manifesto (elas não vão para Editar lançado). */
 function lancFrotaComManifesto_(numero, linhas) {
   return progFrotaAtiva_(linhas || repoLerProgramacao_()).filter(function (l) { return l.manifesto === numero; })
@@ -367,6 +473,7 @@ function lancTextoReenvio_(a) {
 /** O que vai na coluna Motivo de cada pedido: o motivo do frete (na primeira linha) e as justificativas do pedido. */
 function lancMotivoDaLinha_(a, motivoViagem) {
   var i = a.item, partes = [];
+  if (i.motivoPlanilha) partes.push(i.motivoPlanilha);
   if (motivoViagem) partes.push('Frete: ' + motivoViagem);
   if (a.juntoCom) partes.push('Mesma entrega do pedido ' + regrasLancamento_().milhar(a.juntoCom) + ' (mesmo cliente e endereço)');
   if (a.trocaParaTonelada !== null) partes.push(regrasLancamento_().textoTrocaParaTonelada(a.trocaParaTonelada));
@@ -469,6 +576,7 @@ function lancPrepararRetirada_(numero, saindo, ctx) {
   if (!r) return recusa('o pedido ' + nomes + ' é o único dele. Exclua esse manifesto em Editar lançado.');
   var problemas = r.viagem.problemas.concat(r.errosEdicao, r.errosManifesto.filter(function (p) { return p.campo !== 'data' && p.campo !== 'manifesto'; }));
   if (problemas.length) return recusa(problemas.map(function (p) { return p.texto; }).join(' ') + ' Acerte esse manifesto em Editar lançado.');
+  lancManterMotivos_(r.avaliados, reg);
   var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
   var linhas = lancLinhasDaPlanilha_(r, reg.motorista, reg.data, reg.responsavel, motivoViagem, ctx.entregas);
   return {
@@ -520,7 +628,8 @@ function lancItensGravados_(avaliados) {
   return avaliados.map(function (a) {
     var i = a.item;
     return { pedido: i.pedido, peso: i.peso, tipo: i.tipo, custo: i.custo, valor: a.valor, conta: a.contaDoItem, obs: i.obs, categoria: i.categoria,
-      solicitante: i.solicitante, repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, junto: i.junto || 0 };
+      solicitante: i.solicitante, repeticaoCategoria: i.repeticaoCategoria, repeticaoTexto: i.repeticaoTexto, junto: i.junto || 0,
+      motivoPlanilha: i.motivoPlanilha };
   });
 }
 
@@ -610,6 +719,7 @@ function lancSalvar(envio) {
       var recusadas = retiradas.filter(function (x) { return x.problemas; });
       if (recusadas.length) return { ok: false, problemas: recusadas.reduce(function (l, x) { return l.concat(x.problemas); }, []) };
 
+      lancManterMotivos_(r.avaliados, anterior);
       var motivoViagem = r.viagem.pedeMotivo ? r.motivoViagem : '';
       var linhas = lancLinhasDaPlanilha_(r, motorista, String(e.data), responsavel, motivoViagem, estado.entregas);
       var aplicadas = [], avisosDaRetirada = [];
