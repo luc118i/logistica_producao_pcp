@@ -97,6 +97,29 @@ teste('reenviar o mesmo envio não duplica linhas', () => {
   assert.strictEqual(doManifesto(amb, 175001).length, 2);
 });
 
+teste('envio que gravou as linhas e caiu antes de confirmar: conferir o número resolve, sem lançar o frete duas vezes', () => {
+  const amb = criarAmbiente(), marcar = amb.ctx.repoMarcarGravacao_;
+  amb.ctx.repoMarcarGravacao_ = () => { throw new Error('caiu antes de confirmar'); };
+  assert.throws(() => amb.ctx.lancSalvar(envio()), /caiu antes de confirmar/);
+  amb.ctx.repoMarcarGravacao_ = marcar;
+  assert.deepStrictEqual(versoes(amb), ['1:Ativo:Pendente']);
+  const antes = copia(amb), r = j(amb.ctx.lancHistorico([], 175001));
+  assert.deepStrictEqual([r.noApp, r.naPlanilha], [true, false]);
+  assert.deepStrictEqual(versoes(amb), ['1:Ativo:Gravado']);
+  assert.match(j(amb.ctx.lancSalvar(envio())).problemas[0], /já foi lançado/);
+  assert.strictEqual(copia(amb), antes);
+});
+
+teste('o manifesto em andamento não conta como envio anterior dos próprios pedidos', () => {
+  const amb = criarAmbiente(), R = amb.ctx.regrasLancamento_();
+  const historico = j(amb.ctx.lancHistorico([5000001], 0)).historico;
+  const avaliar = (numero) => R.avaliarLancamento({ numero, data: hoje, motorista: { nome: 'Zeca', placa: 'AAA-0A01', tipoVeiculo: 'TOCO' }, itens: [item(5000001, 60, 'ENTREGA', 95)] },
+    { conta: 'colaborador@soreparos.com.br', hoje, historico, numerosUsados: [] }).avaliados[0].repetido;
+  assert.deepStrictEqual([avaliar('170001'), avaliar('170009')], [false, true]);
+  // e o número continua barrado
+  assert.match(j(amb.ctx.lancSalvar(envio({ numero: 170001, itens: [item(5000001, 60, 'ENTREGA', 95)] }))).problemas[0], /já está na ENTREGA & TONELADA 2/);
+});
+
 teste('interestadual é gravado com a grafia da lista da planilha, e continua editável', () => {
   const amb = criarAmbiente({ usuario: TR });
   const reg = lancar(amb, { itens: [item(6000009, 500, 'INTER ESTADUAL', 800, { obs: 'viagem combinada para fora do estado' })] });

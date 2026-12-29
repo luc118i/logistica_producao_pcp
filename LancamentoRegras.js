@@ -499,10 +499,11 @@ function criarRegrasLancamento_(config) {
    */
   function avaliarLancamento(entrada, ctx) {
     var reg = ctx.anterior || null, m = entrada.motorista, motoboy = !!m && m.tipoVeiculo === 'MOTO', frota = !!m && m.frota === true;
-    var historico = ctx.historico || [];
-    if (reg) historico = historico.filter(function (x) { return x.manifesto !== reg.numero; });
     var manifesto = validarManifesto({ numero: String(entrada.numero == null ? '' : entrada.numero), data: entrada.data },
       { lancados: (ctx.numerosUsados || []).filter(function (n) { return !reg || n !== reg.numero; }), hoje: ctx.hoje });
+    // o manifesto em andamento não é "envio anterior" dos próprios pedidos; número repetido é barrado no próprio manifesto
+    var proprio = reg ? reg.numero : manifesto.numero;
+    var historico = (ctx.historico || []).filter(function (x) { return !proprio || x.manifesto !== proprio; });
     var itens = entrada.itens.map(function (i) {
       return { pedido: i.pedido, peso: i.peso, tipo: i.tipo, custo: i.custo, obs: i.obs || '', categoria: i.categoria || '', solicitante: i.solicitante || '',
         repeticaoCategoria: i.repeticaoCategoria || '', repeticaoTexto: i.repeticaoTexto || '', retirarErro: i.retirarErro || '', retornoMotivo: i.retornoMotivo || '', junto: Number(i.junto) || 0 };

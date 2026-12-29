@@ -198,6 +198,9 @@
     if (typeof estado.base !== 'string') estado.base = '';
     if (estado.edicao) { estado.edicao.cancelamento = tarefa.tipo === 'cancelar' ? estado.edicao.cancelamento : null; estado.edicao.conversao = tarefa.tipo === 'converter' ? estado.edicao.conversao : null; }
     consultarPedidos(estado.itens.map(function (i) { return i.pedido; }), true);
+    // o envio que falhou pode ter gravado: o que se sabia do número antes dele não vale mais
+    delete numerosConferidos[Number(soDigitos(String(estado.manifesto.numero)))];
+    conferirNumero(estado.manifesto.numero);
     mostrarFila();
     ir(tarefa.tipo === 'cancelar' || tarefa.tipo === 'converter' ? 3 : 4);
     // abre direto na etapa que tem o problema

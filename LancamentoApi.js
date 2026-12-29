@@ -278,12 +278,18 @@ function lancBuscar(texto) {
   });
 }
 
-/** Envios anteriores dos pedidos digitados e se o número do manifesto já existe. Só consulta. */
+/**
+ * Envios anteriores dos pedidos digitados e se o número do manifesto já existe. Só escreve para resolver um envio
+ * deste número que ficou "Pendente".
+ */
 function lancHistorico(pedidos, manifesto) {
   return api_('lancHistorico', function () {
     lancExigirAba_();
     var lista = (Array.isArray(pedidos) ? pedidos : []).map(Number).filter(function (n) { return n > 0; }).slice(0, CONFIG.LANCAMENTO.MAX_PEDIDOS);
-    var lido = lancLer_(), entregas = repoLerEntregas_(), n = Number(manifesto) || 0;
+    var lido = lancLer_(), n = Number(manifesto) || 0;
+    // envio deste número gravando agora, ou que caiu antes de confirmar: sem resolver, as linhas dele pareceriam digitadas à mão
+    if (lido.linhas.some(function (l) { return l.manifesto === n && l.gravacao === 'Pendente'; })) lido = lancComTrava_(function () { return lancReconciliar_().lido; });
+    var entregas = repoLerEntregas_();
     var naTela = !!lido.grupos[n];
     return {
       pedidos: lista, historico: lista.length ? lancHistoricoDe_(lista, lido.grupos, entregas.linhas) : [], manifesto: n,
