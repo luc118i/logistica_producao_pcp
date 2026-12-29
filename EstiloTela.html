@@ -906,4 +906,47 @@
   .lf .vp .desfazer-do-cartao { margin-top: var(--e-2); }
   .lf .vp .desfazer-do-cartao + .passos { margin-top: 0; justify-content: flex-end; }
   .lf .vp .desfazer-do-cartao .btn, .lf .vp .cartao-quadro .passos .btn { min-height: 30px; font-size: var(--fs-xs); }
+  /* programação do dia: indicadores, painéis lado a lado e guia lateral (faixa no celular, presa à esquerda a partir de 900px) */
+  .guia-da-programacao ul { list-style: none; margin: 0 0 var(--e-3); padding: 0 0 var(--e-1); display: flex; gap: var(--e-2); overflow-x: auto; }
+  .guia-da-programacao li { flex: 0 0 auto; margin: 0; }
+  .lf .secao-do-guia { display: grid; width: 100%; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 12px; background: var(--superficie); cursor: pointer; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+  .lf .secao-do-guia:hover { border-color: var(--primaria); }
+  .lf .secao-do-guia[aria-current] { border-color: var(--primaria); background: var(--primaria-suave); box-shadow: inset 3px 0 0 var(--primaria); }
+  .secao-do-guia small { color: var(--texto-3); font-size: var(--fs-xs); }
+  .alerta-do-guia { justify-self: start; margin-top: 2px; padding: 0 8px; border-radius: var(--r-pilula); background: var(--aviso-fundo); color: var(--aviso); font-size: 11px; font-weight: 700; }
+  .lf .rota-do-guia { display: none; }
+  .guia-da-programacao > .btn { display: none; }
+  .conteudo-da-programacao { min-width: 0; }
+  [data-secao] { scroll-margin-top: 124px; }
+  .indicadores-do-dia { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-2); margin-bottom: var(--e-3); }
+  .lf .kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: var(--e-3); text-align: left; border: 1px solid var(--borda); border-top: 3px solid var(--primaria); border-radius: 14px; background: var(--superficie); color: var(--texto); font: inherit; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px -16px rgba(16, 24, 40, .2); }
+  .lf button.kpi { cursor: pointer; }
+  .lf button.kpi:hover { border-color: var(--primaria); background: var(--primaria-suave); }
+  .kpi small { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-3); font-weight: 700; }
+  .kpi strong { font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; }
+  .kpi > span.num { font-size: var(--fs-xs); color: var(--texto-3); }
+  .kpi .kpi-barra { align-self: stretch; height: 6px; margin: 2px 0; border-radius: 99px; background: var(--borda); overflow: hidden; }
+  .kpi-barra i { display: block; height: 100%; border-radius: inherit; background: var(--primaria); }
+  .lf .kpi.atencao { border-top-color: var(--aviso); }
+  .kpi.atencao strong { color: var(--aviso); }
+  .lf .kpi.bom { border-top-color: var(--ok); }
+  .kpi.bom strong { color: var(--ok); }
+  .kpi.bom .kpi-barra i { background: var(--ok); }
+  .dupla-da-programacao { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: var(--e-3); margin-bottom: var(--e-3); align-items: stretch; }
+  .dupla-da-programacao > .caixa { margin: 0; min-width: 0; }
+  .conteudo-da-programacao .caixa { border-radius: 14px; }
+  .manifestos-do-dia .titulo-lista { margin-top: var(--e-3); }
+  @media (min-width: 900px) {
+    /* a tela usa a largura toda; o topo, as abas e os créditos acompanham */
+    body:has(.colunas-da-programacao) .lf, body:has(.colunas-da-programacao) .rota > div, body:has(.colunas-da-programacao) .lf-barra .app-bar-interno, body:has(.colunas-da-programacao) .creditos, body:has(.colunas-da-programacao) #avisos { max-width: 1520px; }
+    .colunas-da-programacao { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--e-4); align-items: start; }
+    .guia-da-programacao { position: sticky; top: 124px; max-height: calc(100vh - 140px); overflow-y: auto; }
+    .guia-da-programacao ul { display: grid; overflow: visible; }
+    .lf .rota-do-guia { display: flex; width: 100%; align-items: center; gap: var(--e-2); padding: 5px 8px 5px 12px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; font-size: 12px; color: var(--texto-2); cursor: pointer; }
+    .lf .rota-do-guia:hover { background: var(--primaria-suave); }
+    .rota-do-guia::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--primaria); }
+    .rota-do-guia b { margin-left: auto; }
+    .guia-da-programacao > .btn { display: flex; width: 100%; justify-content: center; margin-bottom: var(--e-2); }
+    .indicadores-do-dia { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
 </style>

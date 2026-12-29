@@ -484,6 +484,94 @@
   function totaisDe(viagens) {
     return viagens.reduce(function (t, v) { t.viagens++; t.entregas += v.entregas; t.peso = R.arred(t.peso + v.peso); return t; }, { viagens: 0, entregas: 0, peso: 0 });
   }
+  // ── indicadores do dia: só contas sobre o que a tela já carregou ──
+  function porCento(parte, todo) { return todo > 0 ? Math.round(parte * 100 / todo) : 0; }
+  function indicador(titulo, valor, detalhe, tom, uso, aoTocar) {
+    var barra = null;
+    if (uso !== undefined && uso !== null) {
+      barra = h('span', { 'class': 'kpi-barra', 'aria-hidden': 'true' }, [h('i', {})]);
+      barra.firstChild.style.width = Math.min(100, uso) + '%';
+    }
+    var filhos = [h('small', { texto: titulo }), h('strong', { 'class': 'num', texto: valor }), barra, h('span', { 'class': 'num', texto: detalhe })];
+    var classe = 'kpi' + (tom ? ' ' + tom : '');
+    if (!aoTocar) return h('div', { 'class': classe }, filhos);
+    var b = h('button', { type: 'button', 'class': classe, 'data-foco': 'kpi:' + titulo }, filhos);
+    b.addEventListener('click', aoTocar);
+    return b;
+  }
+  function indicadoresDoDia(d) {
+    var p = d.painel, vs = d.viagens, t = totaisDe(vs);
+    var doTipo = function (tipo) { return vs.filter(function (v) { return tipoDaViagem(v) === tipo; }); };
+    var frota = doTipo('Frota'), terceiros = doTipo('Terceiro'), semTerceiro = doTipo('Sem terceiro');
+    var semRota = vs.filter(function (v) { return !v.rota; }).length;
+    var cap = capac.data === d.data && capac.r && capac.r.estado !== 'desligado' && capac.r.estado !== 'erro' ? capac.r : null;
+    var semLista = 'sem a lista do bot';
+    var cartoes = [];
+    if (p) {
+      var feitos = porCento(p.gerado.pedidos, p.total.pedidos), pesoFeito = porCento(p.gerado.peso, p.total.peso), urgentes = p.pendente.d + p.pendente.d1;
+      cartoes.push(indicador('Pedidos gerados', p.total.pedidos ? feitos + '%' : '—', p.gerado.pedidos + ' de ' + quantidade(p.total.pedidos, 'pedido', 'pedidos'), p.total.pedidos && !p.pendente.pedidos ? 'bom' : '', feitos));
+      cartoes.push(indicador('Peso gerado', p.total.peso ? pesoFeito + '%' : '—', ton(p.gerado.peso) + ' de ' + ton(p.total.peso), '', pesoFeito));
+      cartoes.push(indicador('Pedidos a gerar', String(p.pendente.pedidos), quantidade(p.pendente.entregas, 'entrega', 'entregas') + ' · ' + ton(p.pendente.peso), p.pendente.pedidos ? 'atencao' : 'bom'));
+      cartoes.push(indicador('Urgentes a gerar', String(urgentes), 'D ' + p.pendente.d + ' · D1 ' + p.pendente.d1, urgentes ? 'atencao' : 'bom'));
+    } else {
+      ['Pedidos gerados', 'Peso gerado', 'Pedidos a gerar', 'Urgentes a gerar'].forEach(function (nome) { cartoes.push(indicador(nome, '—', semLista)); });
+    }
+    cartoes.push(indicador('Manifestos', String(t.viagens), 'Terceiro ' + terceiros.length + ' · Frota ' + frota.length + (semTerceiro.length ? ' · Sem terceiro ' + semTerceiro.length : '')));
+    cartoes.push(indicador('Carga média', t.viagens ? ton(t.peso / t.viagens) : '—', t.viagens ? (t.entregas / t.viagens).toFixed(1).replace('.', ',') + ' entregas por manifesto' : 'nenhum manifesto'));
+    if (cap) {
+      var pj = cap.projecao, uso = porCento(cap.emUso.peso, pj.possivel.peso);
+      cartoes.push(indicador('Capacidade em uso', pj.possivel.peso ? uso + '%' : '—', ton(cap.emUso.peso) + ' de ' + ton(pj.possivel.peso), '', uso));
+    } else cartoes.push(indicador('Capacidade em uso', '—', capac.carregando ? 'calculando…' : 'sem a capacidade do dia'));
+    var resolver = semTerceiro.length + semRota;
+    cartoes.push(indicador('Para resolver', String(resolver), semTerceiro.length + ' sem terceiro · ' + semRota + ' sem rota', resolver ? 'atencao' : 'bom', null,
+      resolver ? function () { filtrarManifestos(semTerceiro.length ? 'tipo' : 'rota', semTerceiro.length ? 'Sem terceiro' : 'Sem rota'); } : null));
+    return h('section', { 'class': 'indicadores-do-dia', 'aria-label': 'Indicadores do dia', 'data-secao': 'indicadores' }, cartoes);
+  }
+  // ── guia lateral: leva a cada seção e filtra os manifestos por rota ──
+  function irPara(alvo) { if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  /** Aplica um filtro da lista (os outros são limpos) e leva até ela. */
+  function filtrarManifestos(chave, valor) {
+    prog.filtros = { texto: '', rota: '', tipo: '', quem: '' };
+    prog.filtros[chave] = valor;
+    redesenharProgramacao();
+    irPara(document.querySelector('#programacao [data-secao="manifestos"]'));
+  }
+  function guiaDaProgramacao(d, secoes, nova) {
+    var itens = secoes.map(function (s) {
+      var b = h('button', { type: 'button', 'class': 'secao-do-guia', 'data-foco': 'guiaSecao:' + s.id, 'data-alvo': s.id }, [
+        h('strong', { texto: s.nome }),
+        s.detalhe ? h('small', { 'class': 'num', texto: s.detalhe }) : null,
+        s.alerta ? h('span', { 'class': 'num alerta-do-guia', texto: s.alerta }) : null]);
+      b.addEventListener('click', function () { irPara(document.querySelector('#programacao [data-secao="' + s.id + '"]')); });
+      var rotas = s.id !== 'manifestos' ? [] : unicos(d.viagens.map(rotaDaViagem)).map(function (rota) {
+        var n = d.viagens.filter(function (v) { return rotaDaViagem(v) === rota; }).length;
+        var r = h('button', { type: 'button', 'class': 'rota-do-guia', 'data-foco': 'guiaRota:' + rota }, [h('span', { texto: rota }), h('b', { 'class': 'num', texto: String(n) })]);
+        r.addEventListener('click', function () { filtrarManifestos('rota', rota); });
+        return r;
+      });
+      return h('li', {}, [b].concat(rotas));
+    });
+    var adicionar = botao('+ Entrega da frota', function () { nova.click(); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 'pequeno');
+    adicionar.setAttribute('data-foco', 'guiaNovaDaFrota');
+    var topo = botao('↑ Voltar ao topo', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); }, 'leve pequeno');
+    topo.setAttribute('data-foco', 'guiaTopo');
+    return h('nav', { 'class': 'guia-da-programacao', 'aria-label': 'Seções da programação' }, [h('ul', {}, itens), adicionar, topo]);
+  }
+  /** Marca na guia a seção que está na tela. */
+  function marcarSecaoDoGuia() {
+    var botoes = document.querySelectorAll('#programacao .secao-do-guia');
+    if (!botoes.length) return;
+    var atual = botoes[0], topoAtual = -Infinity;
+    var noFim = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    botoes.forEach(function (b) {
+      var s = document.querySelector('#programacao [data-secao="' + b.getAttribute('data-alvo') + '"]');
+      var topo = s ? s.getBoundingClientRect().top : Infinity;
+      // seções lado a lado têm o mesmo topo: fica a primeira
+      if (s && (topo <= 180 || (noFim && window.scrollY > 0)) && topo > topoAtual + 8) { atual = b; topoAtual = topo; }
+    });
+    botoes.forEach(function (b) { if (b === atual) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+  }
+  window.addEventListener('scroll', marcarSecaoDoGuia, { passive: true });
   function montarProgramacao() {
     var caixa = $('programacao');
     if (!caixa) return;
@@ -504,14 +592,27 @@
     if (prog.escolhendoCarro) caixa.appendChild(escolhaDoCarro(d));
     if (prog.form && prog.form.nova) caixa.appendChild(formularioDaProgramacao(prog.form));
     var capacidade = painelDaCapacidade(d);
-    if (capacidade) caixa.appendChild(capacidade);
-    var t = totaisDe(d.viagens);
+    var t = totaisDe(d.viagens), p = d.painel;
     if (d.botIndisponivel) caixa.appendChild(h('div', { 'class': 'nota aviso', texto: 'Sem os dados do bot de ligações (' + d.botIndisponivel + '). Nos manifestos sem correção à mão, cada pedido conta como uma entrega D3.' }));
-    caixa.appendChild(painelDoDia(d));
-    var separacao = painelDaSeparacaoDoDia();
-    if (separacao) caixa.appendChild(separacao);
-    if (!d.viagens.length) { caixa.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma entrega nesta data.' })); return; }
-    listaDeManifestos(caixa, d.viagens);
+    var principal = h('div', { 'class': 'conteudo-da-programacao' }), secoes = [];
+    var incluir = function (onde, el, id, nome, detalhe, alerta) {
+      el.setAttribute('data-secao', id);
+      onde.appendChild(el);
+      secoes.push({ id: id, nome: nome, detalhe: detalhe, alerta: alerta });
+    };
+    incluir(principal, indicadoresDoDia(d), 'indicadores', 'Indicadores', p ? p.gerado.pedidos + ' de ' + p.total.pedidos + ' pedidos gerados' : '', p && p.pendente.pedidos ? p.pendente.pedidos + ' a gerar' : '');
+    var dupla = h('div', { 'class': 'dupla-da-programacao' }), separacao = painelDaSeparacaoDoDia();
+    var saldo = capac.data === d.data && capac.r && capac.r.projecao ? capac.r.projecao.saldo : null;
+    if (capacidade) incluir(dupla, capacidade, 'capacidade', 'Capacidade do dia', saldo === null ? '' : textoDoSaldo(saldo), saldo !== null && saldo < 0 ? 'falta veículo' : '');
+    if (separacao) incluir(dupla, separacao, 'estoque', 'Estoque', 'separação no armazém', '');
+    if (dupla.firstChild) principal.appendChild(dupla);
+    incluir(principal, painelDoDia(d), 'resumo', 'Resumo do dia', 'por rota e prazo', '');
+    var lista = h('section', { 'class': 'manifestos-do-dia', 'aria-label': 'Manifestos do dia' });
+    incluir(principal, lista, 'manifestos', 'Manifestos', quantidade(t.viagens, 'manifesto', 'manifestos') + ' · ' + ton(t.peso), '');
+    if (!d.viagens.length) lista.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma entrega nesta data.' }));
+    else listaDeManifestos(lista, d.viagens);
+    caixa.appendChild(h('div', { 'class': 'colunas-da-programacao' }, [guiaDaProgramacao(d, secoes, nova), principal]));
+    marcarSecaoDoGuia();
   }
   function tipoDaViagem(v) { return v.origem === 'Frota' ? 'Frota' : ehProvisorio({ nome: v.motorista }) ? 'Sem terceiro' : 'Terceiro'; }
   function rotaDaViagem(v) { return v.rota || 'Sem rota'; }

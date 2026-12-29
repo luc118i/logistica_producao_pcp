@@ -210,3 +210,4 @@ clasp -P "C:\Users\Só Reparos\Desktop\lucas\GAS_projetos\[SR] Produção P.C.P\
 - p131: na etapa do manifesto, um **guia lateral** lista os pedidos e abre um de cada vez; o rodapé mostra o nome e a placa do terceiro; digitar um manifesto já lançado oferece **editá-lo**.
 - p133: no quadro de **Viagens**, **guia lateral** com os destinos e etapas do dia; campos de busca, peso e destino e caixinhas de marcar redesenhados.
 - p134: enxugamento das telas (auditoria em `AUDITORIA_UI.md`): seções em abas de uma linha, sem parágrafos explicativos fixos, quadro e painéis mais compactos.
+- p135: **Programação** redesenhada: tela mais larga, oito indicadores do dia, **guia lateral** das seções com filtro por rota e Capacidade ao lado do Estoque.
