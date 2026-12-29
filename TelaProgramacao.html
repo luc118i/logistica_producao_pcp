@@ -124,7 +124,7 @@
   }
   function redesenharProgramacao() { if (naProgramacao() && $('programacao')) mantendoFoco([$('programacao')], montarProgramacao); }
   // ── separação no armazém (aba STATUS do bot): consulta própria, a Programação não espera por ela ──
-  var statusSep = { vez: 0, data: '', status: '', r: null, aberto: false, hora: '', ultimo: '' };
+  var statusSep = { vez: 0, data: '', status: '', r: null, aberto: false, ultimo: '' };
   var capac = { vez: 0, data: '', marca: '', r: null, falhou: false, aberto: false, carregando: false, hora: '' };
   // "produtos": as colunas da STATUS que contam linhas de produto daquela etapa
   var GRUPOS_SEPARACAO = [
@@ -135,19 +135,17 @@
   ];
   function carregarStatusSep(data) {
     var vez = ++statusSep.vez;
-    if (statusSep.data !== data) { statusSep.data = data; statusSep.r = null; statusSep.hora = ''; }
+    if (statusSep.data !== data) { statusSep.data = data; statusSep.r = null; }
     statusSep.status = 'carregando';
     var pronto = function (status, r) {
       if (vez !== statusSep.vez) return;
       var antes = statusSep.r;
       var igual = status === statusSep.ultimo && r && statusSep.r && JSON.stringify(r) === JSON.stringify(statusSep.r);
-      statusSep.status = statusSep.ultimo = status; if (r) { statusSep.r = r; statusSep.hora = new Date().toLocaleTimeString('pt-BR'); }
-      // nada mudou na planilha: troca só a hora, sem redesenhar a tela debaixo de quem está lendo
+      statusSep.status = statusSep.ultimo = status; if (r) statusSep.r = r;
       // o status mudou: o Resumo do dia e a faixa do topo são relidos em segundo plano, para baterem com o Estoque
       if (!igual && r && antes) atualizarProgramacaoEmSilencio();
-      var marca = igual && document.querySelector('[data-parte="conferido"]');
-      if (marca) marca.textContent = conferidoAs();
-      else if (!prog.form) redesenharProgramacao();
+      // nada mudou na planilha: não redesenha a tela debaixo de quem está lendo
+      if (!igual && !prog.form) redesenharProgramacao();
     };
     servidor('lancSeparacaoStatus', [data]).then(function (r) { pronto('ok', r); }).catch(function () { pronto('falhou'); });
   }
@@ -174,7 +172,6 @@
     detalhes.addEventListener('toggle', function () { explicacoesAbertas[chave] = detalhes.open; });
     return detalhes;
   }
-  function conferidoAs() { return statusSep.hora ? 'Conferido na planilha às ' + statusSep.hora + '.' : ''; }
   function painelDaSeparacaoDoDia() {
     var r = statusSep.data === dataRota ? statusSep.r : null;
     var caixa = function (filhos) { return h('section', { 'class': 'caixa painel-dia sep-dia', 'aria-label': 'Estoque' }, [h('h2', { texto: 'Estoque' })].concat(filhos)); };
@@ -204,7 +201,6 @@
       ]);
     });
     var fora = ['Outro', 'Sem leitura'].filter(qtd).map(function (nome) { return qtd(nome) + (nome === 'Outro' ? ' em outra situação' : ' sem leitura'); });
-    var quando = !r.lidoAte ? 'Sem a hora da leitura.' : r.lidoDe === r.lidoAte ? 'Leitura do Santri: ' + r.lidoAte + '.' : 'Leituras do Santri entre ' + r.lidoDe + ' e ' + r.lidoAte + '.';
     var resumo = h('summary', { texto: 'Ver os pedidos por situação', 'data-foco': 'sepPedidos' });
     var detalhes = h('details', {}, [resumo].concat(r.situacoes.map(function (s) {
       return h('div', { 'class': 'sep-lista' }, [
@@ -216,9 +212,7 @@
     detalhes.addEventListener('toggle', function () { statusSep.aberto = detalhes.open; });
     return caixa([
       falhou,
-      h('p', { 'class': 'meta num', texto: quantidade(r.total, r.semValidos ? 'pedido' : 'pedido válido', r.semValidos ? 'pedidos' : 'pedidos válidos') + ' com entrega em ' + dataBR(r.data) + '. ' + quando }),
       abertos ? h('p', { 'class': 'meta num', texto: abertos }) : null,
-      h('p', { 'class': 'meta num', 'data-parte': 'conferido', texto: conferidoAs() }),
       r.semValidos ? nota('Não consegui ler a lista de pedidos válidos: os números incluem tudo o que está na leitura.', 'nota aviso') : null,
       h('div', { 'class': 'sep-cartoes' }, cartoes),
       fora.length ? h('p', { 'class': 'meta num', texto: 'Fora dos quadros: ' + fora.join(' · ') + '.' }) : null,
@@ -536,7 +530,7 @@
     redesenharProgramacao();
     irPara(document.querySelector('#programacao [data-secao="manifestos"]'));
   }
-  function guiaDaProgramacao(d, secoes, nova) {
+  function guiaDaProgramacao(d, secoes) {
     var itens = secoes.map(function (s) {
       var b = h('button', { type: 'button', 'class': 'secao-do-guia', 'data-foco': 'guiaSecao:' + s.id, 'data-alvo': s.id }, [
         h('strong', { texto: s.nome }),
@@ -551,7 +545,13 @@
       });
       return h('li', {}, [b].concat(rotas));
     });
-    var adicionar = botao('+ Entrega da frota', function () { nova.click(); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 'pequeno');
+    // a entrega da frota é lançada como no "Lançar novo": escolhe o carro e informa o manifesto e os pedidos
+    var adicionar = botao('+ Entrega da frota', function () {
+      prog.escolhendoCarro = !prog.escolhendoCarro; prog.buscaCarro = ''; prog.form = null; redesenharProgramacao();
+      if (prog.escolhendoCarro && $('buscaCarro')) $('buscaCarro').focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 'pequeno nova-da-frota');
+    adicionar.setAttribute('aria-expanded', prog.escolhendoCarro ? 'true' : 'false');
     adicionar.setAttribute('data-foco', 'guiaNovaDaFrota');
     var topo = botao('↑ Voltar ao topo', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); }, 'leve pequeno');
     topo.setAttribute('data-foco', 'guiaTopo');
@@ -583,12 +583,9 @@
       if (prog.status !== 'falhou') caixa.appendChild(h('p', { 'class': 'meta', role: 'status', texto: 'Buscando as entregas…' }));
       return;
     }
-    // a entrega da frota é lançada como no "Lançar novo": escolhe o carro e informa o manifesto e os pedidos
-    var nova = botao('+ Adicionar entrega da frota', function () { prog.escolhendoCarro = !prog.escolhendoCarro; prog.buscaCarro = ''; prog.form = null; redesenharProgramacao(); if (prog.escolhendoCarro && $('buscaCarro')) $('buscaCarro').focus(); }, 'primario pequeno');
-    nova.setAttribute('aria-expanded', prog.escolhendoCarro ? 'true' : 'false'); nova.setAttribute('data-foco', 'novaDaFrota');
     var atualizarBotao = botao(prog.status === 'carregando' ? 'Atualizando…' : 'Atualizar', function () { prog.form = null; carregarProgramacao(); });
     atualizarBotao.disabled = prog.status === 'carregando';
-    caixa.appendChild(h('div', { 'class': 'acoes quebra mb-3 acoes-da-programacao' }, [nova, atualizarBotao]));
+    caixa.appendChild(h('div', { 'class': 'acoes quebra mb-3 acoes-da-programacao' }, [atualizarBotao]));
     if (prog.escolhendoCarro) caixa.appendChild(escolhaDoCarro(d));
     if (prog.form && prog.form.nova) caixa.appendChild(formularioDaProgramacao(prog.form));
     var capacidade = painelDaCapacidade(d);
@@ -611,7 +608,7 @@
     incluir(principal, lista, 'manifestos', 'Manifestos', quantidade(t.viagens, 'manifesto', 'manifestos') + ' · ' + ton(t.peso), '');
     if (!d.viagens.length) lista.appendChild(h('div', { 'class': 'caixa', texto: 'Nenhuma entrega nesta data.' }));
     else listaDeManifestos(lista, d.viagens);
-    caixa.appendChild(h('div', { 'class': 'colunas-da-programacao' }, [guiaDaProgramacao(d, secoes, nova), principal]));
+    caixa.appendChild(h('div', { 'class': 'colunas-da-programacao' }, [guiaDaProgramacao(d, secoes), principal]));
     marcarSecaoDoGuia();
   }
   function tipoDaViagem(v) { return v.origem === 'Frota' ? 'Frota' : ehProvisorio({ nome: v.motorista }) ? 'Sem terceiro' : 'Terceiro'; }
