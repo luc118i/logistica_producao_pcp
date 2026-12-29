@@ -13,8 +13,9 @@ const CRONOGRAMA = (() => {
   const agora = new Date(), ano = agora.getFullYear(), mes = agora.getMonth(), linhas = [];
   const locais = ['POSSE-GO', 'UNAI-MG', 'Cristalina (GO)', 'FORMOSA-GO'], placas = ['JHV-9H16', 'TOC-01(F)', 'TRC-01(F)', ''];
   let numero = 8000000;
-  for (let dia = 1; dia <= 28; dia++) {
-    if (new Date(ano, mes, dia).getDay() === 0) continue;
+  // o mês inteiro, e hoje sempre com pedidos (mesmo domingo): os testes de tela abrem o dia de hoje
+  for (let dia = 1, fim = new Date(ano, mes + 1, 0).getDate(); dia <= fim; dia++) {
+    if (new Date(ano, mes, dia).getDay() === 0 && dia !== agora.getDate()) continue;
     const quantos = dia === agora.getDate() ? 14 : (dia * 7) % 23;
     for (let k = 0; k < quantos; k++) linhas.push([new Date(ano, mes, dia), ++numero, 400 + ((dia + k * 13) % 9) * 260, placas[k % 4], locais[(dia + k % 4) % 4], k % 5 ? '' : 'TUBO']);
   }
