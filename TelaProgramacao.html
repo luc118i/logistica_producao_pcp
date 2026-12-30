@@ -214,17 +214,18 @@
     ].filter(Boolean)));
     detalhes.open = statusSep.aberto;
     detalhes.addEventListener('toggle', function () { statusSep.aberto = detalhes.open; });
-    return caixa([
+    return caixa([h('div', { 'class': 'sep-cartoes' }, cartoes), restoDoPainel([
       falhou,
       abertos ? h('p', { 'class': 'meta num', texto: abertos }) : null,
       r.semValidos ? nota('Não consegui ler a lista de pedidos válidos: os números incluem tudo o que está na leitura.', 'nota aviso') : null,
-      h('div', { 'class': 'sep-cartoes' }, cartoes),
       fora.length ? h('p', { 'class': 'meta num', texto: 'Fora dos quadros: ' + fora.join(' · ') + '.' }) : null,
       foraDosValidos ? h('p', { 'class': 'meta num', texto: foraDosValidos + '.' }) : null,
       r.outraData && r.outraData.length ? h('p', { 'class': 'meta num', texto: 'Na aba STATUS com outra data de entrega: ' + r.outraData.join(' · ') + '.' }) : null,
       detalhes,
-    ]);
+    ])]);
   }
+  /** Tudo o que vem depois dos quadros, num bloco só: assim os quadros dos dois cartões ficam na mesma linha. */
+  function restoDoPainel(filhos) { return h('div', { 'class': 'resto-do-painel' }, filhos.filter(Boolean)); }
   // ── capacidade do dia: escala da casa + terceiros da data contra o que falta gerar ──
   // relida quando a Programação é aberta ou atualizada, quando as entregas ou o pendente mudam, a cada 1 min e ao voltar para a aba
   function marcaDaCapacidade(d) { return JSON.stringify([d.data, d.viagens.map(function (v) { return [v.manifesto, v.placa, v.peso]; }), d.painel ? d.painel.pendente : null]); }
@@ -443,9 +444,7 @@
     ].filter(Boolean));
     detalhes.open = capac.aberto;
     detalhes.addEventListener('toggle', function () { capac.aberto = detalhes.open; });
-    return caixa([
-      falhou, quadros, barra,
-    ].concat(avisos.slice(1), [detalhes]));
+    return caixa([quadros, restoDoPainel([barra, falhou].concat(avisos.slice(1), [detalhes]))]);
   }
   function carregarProgramacao() {
     var vez = ++prog.vez, data = dataRota;
